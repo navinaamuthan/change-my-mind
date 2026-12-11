@@ -14,7 +14,7 @@ const ALLOWED_ORIGINS = ["https://navinaamuthan.github.io", "http://localhost:80
 const UPSTREAM = "https://api.groq.com/openai/v1/chat/completions";
 const MODEL = "openai/gpt-oss-120b";
 const MAX_TOKENS = 4000;
-const PER_IP_PER_HOUR = 30;
+const PER_IP_PER_HOUR = 60; // each design uses 2 calls: designer + critic
 
 const hits = new Map(); // per-isolate, best effort
 

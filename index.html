@@ -17,7 +17,6 @@
     </div>
     <nav>
       <button class="tab active" data-tab="design">Design</button>
-      <button class="tab" data-tab="examples">Worked examples</button>
       <button class="tab" data-tab="bets">Bets log <span id="bet-count" class="pill"></span></button>
       <button class="tab" data-tab="method">Method</button>
       <button id="open-settings" class="ghost">⚙ Model</button>
@@ -41,12 +40,24 @@
       </form>
       <div id="status" class="status" hidden></div>
       <div id="result"></div>
+
+      <section class="casebook" aria-label="Casebook of worked examples">
+        <div class="book-head">
+          <div>
+            <h2>The casebook</h2>
+            <p class="muted">Eight product opinions taken apart with the method. Every number on a page is live: move the sliders, change the traffic, re-run the simulation.</p>
+          </div>
+          <div class="book-index" id="book-index"></div>
+        </div>
+        <div class="book">
+          <button class="turn" id="book-prev" aria-label="Previous case">‹</button>
+          <div class="page-wrap"><div class="page-no" id="book-no"></div><div id="book-page" class="page"></div></div>
+          <button class="turn" id="book-next" aria-label="Next case">›</button>
+        </div>
+        <p class="small muted center">Use ← → keys to turn pages. Worked examples are written by hand, not model output.</p>
+      </section>
     </section>
 
-    <section id="tab-examples" class="panel" hidden>
-      <p class="muted">Eight opinions run through the method by hand. They are not model output. Every sample size and run length is computed live from the inputs, so you can change them.</p>
-      <div id="examples-list"></div>
-    </section>
 
     <section id="tab-bets" class="panel" hidden>
       <div class="bets-head">

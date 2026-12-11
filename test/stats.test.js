@@ -72,3 +72,44 @@ test("analyzeAB: below planned sample is 'running'", () => {
   const r = analyzeAB({ nA: 900, xA: 90, nB: 900, xB: 140, plannedPerArm: 5000 });
   assert.equal(r.verdict, "running");
 });
+
+import { powerAt, simulateExperiment, posteriorFromResult, rng } from "../js/stats.js";
+
+test("powerAt is ~80% at the MDE the sample size was planned for", () => {
+  const n = sampleSizeProportions({ baseline: 0.1, mdeRel: 0.1 });
+  const pw = powerAt({ baseline: 0.1, liftRel: 0.1, nPerArm: n });
+  assert.ok(Math.abs(pw - 0.8) < 0.01, pw);
+  assert.ok(powerAt({ baseline: 0.1, liftRel: 0.2, nPerArm: n }) > 0.99);
+});
+
+test("rng is deterministic", () => {
+  const a = rng(1), b = rng(1);
+  assert.equal(a(), b());
+});
+
+test("simulation: with prior 0 every 'held' is a false positive near alpha/2", () => {
+  const n = sampleSizeProportions({ baseline: 0.1, mdeRel: 0.1 });
+  const s = simulateExperiment({ baseline: 0.1, mdeRel: 0.1, nPerArm: n, prior: 0, sims: 6000 });
+  assert.equal(s.falsePositiveRisk, 1);
+  assert.ok(s.pHeld > 0.01 && s.pHeld < 0.045, s.pHeld); // one-sided share of a 5% two-sided test
+});
+
+test("simulation: with prior 1 the test says 'held' about 80% of the time", () => {
+  const n = sampleSizeProportions({ baseline: 0.1, mdeRel: 0.1 });
+  const s = simulateExperiment({ baseline: 0.1, mdeRel: 0.1, nPerArm: n, prior: 1, sims: 4000 });
+  assert.ok(Math.abs(s.pHeld - 0.8) < 0.03, s.pHeld);
+  assert.equal(s.falsePositiveRisk, 0);
+});
+
+test("simulation: low prior gives high false positive risk (Kohavi intuition buster)", () => {
+  const n = sampleSizeProportions({ baseline: 0.1, mdeRel: 0.1 });
+  const s = simulateExperiment({ baseline: 0.1, mdeRel: 0.1, nPerArm: n, prior: 0.1, sims: 8000 });
+  assert.ok(s.falsePositiveRisk > 0.1 && s.falsePositiveRisk < 0.4, s.falsePositiveRisk);
+});
+
+test("posteriorFromResult moves the right way", () => {
+  const up = posteriorFromResult({ prior: 0.3, diff: 0.01, se: 0.004, deltaAbs: 0.01 });
+  const down = posteriorFromResult({ prior: 0.3, diff: 0, se: 0.004, deltaAbs: 0.01 });
+  assert.ok(up > 0.9, up);
+  assert.ok(down < 0.1, down);
+});

@@ -88,6 +88,18 @@ Annie Duke's question "Wanna bet?" turns an opinion into a probability. The tool
 
 After the test, the bets log records the outcome and your updated confidence, and scores each resolved bet with the Brier score, (forecast − outcome)². A Brier score of 0 is perfect and 0.25 is what always saying 50% earns. Inconclusive and invalid results are left out of the score, and the log shows how many there are, because a log that quietly drops its losses is not calibrated. Tetlock and Gardner show that keeping score like this is how forecasters improve.
 
+## 11. Simulate the test before running it
+
+A design can be correct and still be a bad bet. Before running, the tool simulates the experiment 3,000 times. In each run the idea works with probability equal to your stated confidence; the data is drawn at the planned sample size and judged by the step-7 rule. This gives the probability of each verdict, the miss rate, and the **false positive risk**: the share of "held" verdicts where the idea doesn't actually work. With a 10% prior and 80% power, roughly one in five "wins" is false even at α = 0.05, which is why Kohavi, Deng and Vermeer (2022) recommend replicating surprising wins from low-prior ideas.
+
+## 12. Grade the design with an independent critic
+
+A second model call reviews each design as a sceptical experimentation lead, scoring six criteria from 1 to 5 and naming the two most valuable fixes (the LLM-as-judge pattern; Zheng et al., 2023). The critic sees only the finished design, not the prompt that produced it, so its view is independent of the designer's reasoning. It is a second opinion and is labelled as one.
+
+## 13. Update your confidence with Bayes' rule
+
+After the test, confidence is updated rather than re-guessed. The tool compares two hypotheses, no effect and an effect equal to the MDE, using the normal likelihood of the observed difference, and applies Bayes' rule to your prior. This is deliberately simple and transparent; a full Bayesian analysis would place a distribution over effect sizes.
+
 ## Sources
 
 - Popper, K. (1959). *The Logic of Scientific Discovery*. Hutchinson. (Original German edition 1934.)
@@ -103,5 +115,7 @@ After the test, the bets log records the outcome and your updated confidence, an
 - Bland, D. J., & Osterwalder, A. (2019). *Testing Business Ideas*. Wiley.
 - Fitzpatrick, R. (2013). *The Mom Test*. CreateSpace.
 - Tetlock, P. E., & Gardner, D. (2015). *Superforecasting: The Art and Science of Prediction*. Crown.
+- Kohavi, R., Deng, A., & Vermeer, L. (2022). A/B Testing Intuition Busters: Common Misunderstandings in Online Controlled Experiments. *Proceedings of KDD 2022*.
+- Zheng, L., et al. (2023). Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena. *NeurIPS 2023 Datasets and Benchmarks*.
 - Brier, G. W. (1950). Verification of forecasts expressed in terms of probability. *Monthly Weather Review*, 78(1), 1–3.
 - Benchmarks: [Baymard Institute](https://baymard.com/lists/cart-abandonment-rate), [Mailchimp](https://mailchimp.com/resources/email-marketing-benchmarks/), [Crazy Egg / FirstPageSage](https://www.crazyegg.com/blog/free-to-paid-conversion-rate/), [Adjust](https://www.adjust.com/blog/what-makes-a-good-retention-rate/). All read on 11 December 2026.

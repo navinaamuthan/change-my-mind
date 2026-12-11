@@ -25,6 +25,13 @@ You type an opinion. A real language model (Grok, Claude, GPT or any model on Op
 - a **pre-mortem**: three ways the result could fool you
 - your **confidence as a bet**, anchored on the base rate above
 
+Then the card gets smarter than a template:
+
+- **Outcome simulator.** Before you run anything, the page runs 3,000 Monte Carlo versions of your experiment. In each one, your stated confidence decides whether the idea really works, realistic data is generated at the planned sample size, and the pre-registered decision rule is applied. You see how often the test will say held, kill or inconclusive, the **false positive risk** (if it says "held", how likely it is that the idea still doesn't work) and the **miss rate**. Low-confidence ideas get a high false positive risk, which is the point Kohavi, Deng and Vermeer make in "A/B Testing Intuition Busters" (KDD 2022).
+- **Power curve.** A chart of the chance of detecting each possible true lift at your sample size, with your MDE marked.
+- **AI critic.** A second, independent model call grades the design from 1 to 5 on six criteria (falsifiability, riskiest assumption, metric validity, decision rule, test economy, threats) and names the two most valuable fixes. This is the LLM-as-judge evaluation pattern, used here as a second opinion on every design.
+- **Bayesian confidence after.** When you enter real results, the card updates your confidence with Bayes' rule, comparing "no effect" against "an effect the size of the MDE", so "confidence after" is computed, not guessed.
+
 Then you **log the bet**. When the test finishes, you enter users and conversions for each arm. The card checks for sample ratio mismatch, computes the lift, confidence interval and p-value, and applies the decision rule you committed to: held, killed, inconclusive, invalid or keep running. The outcome goes into the bets log, which scores your calibration with the Brier score.
 
 ## Design decisions
@@ -35,13 +42,13 @@ Then you **log the bet**. When the test finishes, you enter users and conversion
 
 **One decision rule, set before the data.** Every card uses the same pre-registered rule (see METHOD.md, step 7), so a flat result can't be reinterpreted as a win after the fact.
 
-**The key never reaches the browser.** GitHub Pages is static hosting, so any key in the page would be public. The site calls a small Cloudflare Worker ([`worker/worker.js`](worker/worker.js)) that holds the Groq key as a server-side secret and forwards requests to `openai/gpt-oss-120b`. The Worker only accepts calls from this site, pins the model, caps output length and limits each visitor to 30 runs an hour. Visitors need no setup. Add `?byok` to the URL to use your own OpenRouter, xAI or Groq key instead; that key stays in your browser's localStorage.
+**The key never reaches the browser.** GitHub Pages is static hosting, so any key in the page would be public. The site calls a small Cloudflare Worker ([`worker/worker.js`](worker/worker.js)) that holds the Groq key as a server-side secret and forwards requests to `openai/gpt-oss-120b`. The Worker only accepts calls from this site, pins the model, caps output length and limits each visitor to 60 model calls an hour (30 designs, since each design is graded by a second call). Visitors need no setup. Add `?byok` to the URL to use your own OpenRouter, xAI or Groq key instead; that key stays in your browser's localStorage.
 
 **Planning tells you when not to test.** If a test would take more than eight weeks at your traffic, the card says so. The dark-mode example shows this: a 5% lift on 7% day-30 retention needs about 85,000 users per arm.
 
-## Worked examples
+## The casebook
 
-The Worked examples tab has eight opinions run through the method by hand. Change any input and the numbers update.
+The landing page has a flip-through casebook: eight opinions run through the method by hand, one per page. Turn pages with the arrows, the numbered index or the ← → keys. Every page is live: change any input and the sample size, simulation and power curve update.
 
 | Opinion | Baseline | Cheapest test | Prior |
 |---|---|---|---|

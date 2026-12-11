@@ -37,6 +37,6 @@ test("rate limits a single IP", async () => {
   globalThis.fetch = async () => new Response("{}", { status: 200 });
   const mk = () => new Request("https://w.example/", { method: "POST", headers: { Origin: ORIGIN, "CF-Connecting-IP": "1.2.3.4" }, body: JSON.stringify({ messages: [{ role: "user", content: "x" }] }) });
   let last;
-  for (let i = 0; i < 31; i++) last = await worker.fetch(mk(), env);
+  for (let i = 0; i < 61; i++) last = await worker.fetch(mk(), env);
   assert.equal(last.status, 429);
 });

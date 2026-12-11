@@ -48,3 +48,25 @@ export function userPrompt(opinion, context) {
   if (context && context.trim()) s += `\nContext from the user: ${context.trim()}`;
   return s;
 }
+
+// LLM-as-judge: a second, independent pass that grades the design.
+export const RUBRIC = [
+  ["falsifiability", "Could a realistic result prove the claim false? Population, change, metric, direction and window all named?"],
+  ["riskiest_assumption", "Is the assumption chosen really the most uncertain and most damaging one?"],
+  ["metric_validity", "Does the primary metric measure the claim, move within the test window, and resist gaming? Are guardrails the right ones?"],
+  ["decision_rule", "Is the kill threshold concrete, set in advance, and tied to the MDE?"],
+  ["test_economy", "Is the cheapest test really the cheapest that produces real behaviour, and is it feasible?"],
+  ["threats", "Does the pre-mortem name the most likely ways this result would mislead (bias, novelty, SRM, seasonality, interference)?"],
+];
+
+export function criticPrompt(card) {
+  return [
+    { role: "system", content: `You are a sceptical experimentation lead reviewing an experiment design written by someone else. Be strict: 5 means you would sign off without changes, 3 means usable with fixes, 1 means it would mislead.
+Score each criterion 1–5 with one sentence of evidence:
+${RUBRIC.map(([k, d]) => `- ${k}: ${d}`).join("\n")}
+Then give the two most valuable fixes, each one concrete sentence, and a one-sentence verdict.
+Reply with ONE JSON object only:
+{"scores": {${RUBRIC.map(([k]) => `"${k}": {"score": 1-5, "why": string}`).join(", ")}}, "fixes": [string, string], "verdict": string}` },
+    { role: "user", content: `Experiment design to review:\n${JSON.stringify(card, null, 2)}` },
+  ];
+}

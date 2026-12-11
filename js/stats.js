@@ -139,5 +139,86 @@ export function analyzeAB({ nA, xA, nB, xB, alpha = 0.05, mdeRel = null, planned
     verdict = "inconclusive";
     reason = "The interval includes both zero and a worthwhile lift. The test can't tell; decide on cost, or run a bigger test.";
   }
-  return { pA, pB, diff, ciAbs, rel, pValue, srmP, verdict, reason };
+  return { pA, pB, diff, se, ciAbs, rel, pValue, srmP, verdict, reason };
+}
+
+// ---------- pre-test intelligence ----------
+
+// Power of the two-sided two-proportion test at a given true relative lift.
+export function powerAt({ baseline, liftRel, nPerArm, alpha = 0.05 }) {
+  const p1 = baseline, p2 = baseline * (1 + liftRel);
+  if (!(p1 > 0 && p1 < 1) || !(p2 > 0 && p2 < 1) || !(nPerArm > 0)) return null;
+  const d = Math.abs(p2 - p1);
+  const za = normInv(1 - alpha / 2);
+  const pBar = (p1 + p2) / 2;
+  const se0 = Math.sqrt(2 * pBar * (1 - pBar) / nPerArm);
+  const se1 = Math.sqrt((p1 * (1 - p1) + p2 * (1 - p2)) / nPerArm);
+  return normCdf((d - za * se0) / se1);
+}
+
+// Small seeded PRNG so simulations are repeatable (mulberry32).
+export function rng(seed = 42) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function gauss(r) {
+  let u = 0;
+  while (u === 0) u = r();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r());
+}
+
+// Binomial draw via normal approximation (fine for the n this tool plans).
+function binom(n, p, r) {
+  const x = Math.round(n * p + Math.sqrt(n * p * (1 - p)) * gauss(r));
+  return Math.min(n, Math.max(0, x));
+}
+
+// Monte Carlo of the planned experiment before it runs. With probability
+// `prior` the idea really works (true lift = trueLiftRel), otherwise the
+// true lift is 0. Each simulated test is judged by the same decision rule
+// as real results (analyzeAB). Returns how often each verdict happens and
+// the false positive risk: P(idea doesn't work | test says "held").
+// See Kohavi, Deng & Vermeer (2022), "A/B Testing Intuition Busters".
+export function simulateExperiment({ baseline, mdeRel, nPerArm, prior, alpha = 0.05, trueLiftRel = mdeRel, sims = 4000, seed = 7 }) {
+  if (!(baseline > 0 && baseline < 1) || !(nPerArm > 0) || !(prior >= 0 && prior <= 1)) return null;
+  const r = rng(seed);
+  const c = { held: 0, killed: 0, inconclusive: 0, heldFalse: 0, realMissed: 0, real: 0 };
+  for (let i = 0; i < sims; i++) {
+    const real = r() < prior;
+    const pB = Math.min(0.999, baseline * (1 + (real ? trueLiftRel : 0)));
+    const xA = binom(nPerArm, baseline, r), xB = binom(nPerArm, pB, r);
+    const res = analyzeAB({ nA: nPerArm, xA, nB: nPerArm, xB, alpha, mdeRel });
+    const v = res.verdict === "invalid" || res.verdict === "running" ? "inconclusive" : res.verdict;
+    c[v]++;
+    if (real) c.real++;
+    if (v === "held" && !real) c.heldFalse++;
+    if (real && v !== "held") c.realMissed++;
+  }
+  return {
+    pHeld: c.held / sims,
+    pKilled: c.killed / sims,
+    pInconclusive: c.inconclusive / sims,
+    falsePositiveRisk: c.held ? c.heldFalse / c.held : null,
+    missRate: c.real ? c.realMissed / c.real : null,
+    sims,
+  };
+}
+
+// Confidence after the test: Bayes' rule with two point hypotheses,
+// H0: true difference 0, H1: true difference = the MDE (absolute).
+// Likelihoods use the normal sampling distribution of the observed difference.
+export function posteriorFromResult({ prior, diff, se, deltaAbs }) {
+  if (!(se > 0) || !(prior > 0 && prior < 1)) return null;
+  const pdf = (z) => Math.exp(-0.5 * z * z);
+  const l1 = pdf((diff - deltaAbs) / se), l0 = pdf(diff / se);
+  if (l1 === 0 && l0 === 0) return diff > deltaAbs / 2 ? 0.999 : 0.001;
+  const bf = l1 / l0;
+  return Math.min(0.999, Math.max(0.001, posterior(prior, bf)));
 }

@@ -1,7 +1,7 @@
 import { PROVIDERS, BYOK, loadSettings, saveSettings, clearKey, listModels, chat, extractJson, validateCard } from "./llm.js";
-import { systemPrompt, userPrompt } from "./prompt.js";
+import { systemPrompt, userPrompt, criticPrompt, RUBRIC } from "./prompt.js";
 import { BENCHMARKS, REFERENCE_CLASS } from "./benchmarks.js";
-import { sampleSizeProportions, sampleSizeMeans, mdeForSampleSize, durationDays, brier, analyzeAB } from "./stats.js";
+import { sampleSizeProportions, sampleSizeMeans, mdeForSampleSize, durationDays, brier, analyzeAB, powerAt, simulateExperiment, posteriorFromResult } from "./stats.js";
 import { EXAMPLES } from "./examples.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -173,6 +173,17 @@ function renderCard(c, meta) {
       <p class="small muted">Baseline source: ${baselineSrc}</p>
     </div>
 
+    ${isMean ? "" : `<div class="box sim" style="margin-top:1rem">
+      <h3>Before you run it: 3,000 simulated versions of this test</h3>
+      <p class="small muted">Each simulation flips a weighted coin with your confidence to decide whether the idea really works, generates realistic data at the planned sample size, and applies the decision rule. This shows what the test is likely to tell you, and how often it would lie.</p>
+      <div class="sim-grid"><div data-sim></div><div data-curve></div></div>
+    </div>`}
+
+    <div class="box critic" style="margin-top:1rem" data-critic-box>
+      <h3>AI critic (a second model grades this design)</h3>
+      <div data-critic><button class="ghost" data-critic-run>Ask the critic to grade this design</button></div>
+    </div>
+
     <div class="grid" style="margin-top:1rem">
       <div class="box"><h3>Pre-mortem: how this could fool us</h3>${list(c.premortem)}</div>
       <div class="box"><h3>Confidence as a bet</h3>
@@ -221,6 +232,27 @@ function renderCard(c, meta) {
       <div class="stat"><div class="v">${fmt(n && n * 2)}</div><div class="k">total units</div></div>
       <div class="stat"><div class="v ${tooLong ? "warn" : ""}">${days ? `${fmt(days)} days` : "—"}</div><div class="k">run length at ${fmt(daily)}/day${tooLong ? " · too long, test a leading metric or a bigger change" : ""}</div></div>
       ${isMean ? "" : `<div class="stat"><div class="v">${mde4w ? `+${pct(mde4w)}` : "—"}</div><div class="k">smallest lift detectable in 4 weeks</div></div>`}`;
+    if (!isMean) simulate(base, mde, n, alpha);
+  };
+  let simTimer;
+  const simulate = (base, mde, n, alpha) => {
+    clearTimeout(simTimer);
+    simTimer = setTimeout(() => {
+      const priorP = $("[data-prior]", el).value / 100;
+      const sim = simulateExperiment({ baseline: base, mdeRel: mde, nPerArm: n, prior: priorP, alpha, sims: 3000 });
+      const box = $("[data-sim]", el);
+      if (!sim) { box.innerHTML = "<p class='muted'>Set a baseline and lift to simulate.</p>"; return; }
+      const bar = (label, p, cls) => `<div class="bar"><span>${label}</span><div class="track"><div class="fill ${cls}" style="width:${(p * 100).toFixed(1)}%"></div></div><b>${pct(p, 0)}</b></div>`;
+      const fpr = sim.falsePositiveRisk;
+      box.innerHTML = `
+        ${bar("Says “held”", sim.pHeld, "ok")}
+        ${bar("Says “kill it”", sim.pKilled, "bad")}
+        ${bar("Inconclusive", sim.pInconclusive, "mid")}
+        <p class="small" style="margin-top:.6rem"><b>False positive risk: ${fpr == null ? "—" : pct(fpr, 0)}.</b> If this test says “held”, that's the chance the idea doesn't actually work${fpr != null && fpr > 0.2 ? `, <span class="warn">high because your confidence is low; consider a replication before shipping</span>` : ""}.</p>
+        <p class="small"><b>Miss rate: ${sim.missRate == null ? "—" : pct(sim.missRate, 0)}.</b> If the idea does work, how often this test fails to show it.</p>
+        <p class="small muted">Assumes the true lift is exactly the MDE when the idea works. Method: Kohavi, Deng &amp; Vermeer (2022), “A/B Testing Intuition Busters”.</p>`;
+      $("[data-curve]", el).innerHTML = powerCurve(base, mde, n, alpha);
+    }, 120);
   };
   el.querySelectorAll("[data-k]").forEach((i) => i.addEventListener("input", recalc));
   recalc();
@@ -233,16 +265,18 @@ function renderCard(c, meta) {
       alpha: parseFloat($("[data-k=alpha]", el).value), mdeRel: parseFloat(el.dataset.mde), plannedPerArm: parseInt(el.dataset.planned) || null });
     const out = $("[data-verdict]", el);
     if (!r) { out.innerHTML = "<span class='muted'>Enter users and conversions for both arms.</span>"; return; }
+    const post = r.se ? posteriorFromResult({ prior: $("[data-prior]", el).value / 100, diff: r.diff, se: r.se, deltaAbs: r.pA * parseFloat(el.dataset.mde) }) : null;
     const canSave = betId && ["held", "killed", "inconclusive", "invalid"].includes(r.verdict);
     out.innerHTML = `<div class="stats">
       <div class="stat"><div class="v">${pct(r.pA, 2)} → ${pct(r.pB, 2)}</div><div class="k">control → variant</div></div>
       <div class="stat"><div class="v">${r.rel ? `${r.rel.lift >= 0 ? "+" : ""}${pct(r.rel.lift)}` : "—"}</div><div class="k">relative lift, CI ${r.rel ? `${pct(r.rel.ci[0])} to ${pct(r.rel.ci[1])}` : "—"}</div></div>
       <div class="stat"><div class="v">${r.pValue < 0.0001 ? "<0.0001" : r.pValue.toFixed(4)}</div><div class="k">p-value · SRM p ${r.srmP < 0.0001 ? "<0.0001" : r.srmP.toFixed(3)}</div></div>
-      <div class="stat verdict-${r.verdict}"><div class="v">${VERDICT_LABEL[r.verdict]}</div><div class="k">by the rule set before the test</div></div></div>
+      <div class="stat verdict-${r.verdict}"><div class="v">${VERDICT_LABEL[r.verdict]}</div><div class="k">by the rule set before the test</div></div>
+      <div class="stat"><div class="v">${$("[data-prior]", el).value}% → ${post == null ? "—" : post > 0.99 ? "&gt;99%" : post < 0.01 ? "&lt;1%" : pct(post, 0)}</div><div class="k">confidence before → after (Bayes' rule: no effect vs. an effect the size of the MDE)</div></div></div>
       <p>${esc(r.reason)}</p>
       ${canSave ? `<button class="primary" data-save-outcome="${r.verdict}">Record "${r.verdict}" on my bet</button>` : betId ? "" : `<p class="muted">Log the bet first to record the outcome.</p>`}`;
     $("[data-save-outcome]", out)?.addEventListener("click", (e) => {
-      setBets(getBets().map((b) => (b.id === betId ? { ...b, outcome: e.target.dataset.saveOutcome, result: { lift: r.rel?.lift, ci: r.rel?.ci, p: r.pValue } } : b)));
+      setBets(getBets().map((b) => (b.id === betId ? { ...b, outcome: e.target.dataset.saveOutcome, posterior: post, result: { lift: r.rel?.lift, ci: r.rel?.ci, p: r.pValue } } : b)));
       e.target.textContent = "Recorded ✓ · see Bets log";
       e.target.disabled = true;
     });
@@ -251,7 +285,11 @@ function renderCard(c, meta) {
   el.querySelectorAll("[data-k]").forEach((i) => i.addEventListener("input", () => $("[data-r]", el) && analyse()));
 
   const prior = $("[data-prior]", el);
-  prior.addEventListener("input", () => ($("[data-prior-out]", el).textContent = `${prior.value}%`));
+  prior.addEventListener("input", () => {
+    $("[data-prior-out]", el).textContent = `${prior.value}%`;
+    recalc();
+    if ($("[data-r]", el)) analyse();
+  });
   $("[data-log]", el).addEventListener("click", (e) => {
     const n = $("[data-out] .v", el).textContent;
     betId = crypto.randomUUID();
@@ -266,7 +304,55 @@ function renderCard(c, meta) {
     if ($("[data-r]", el)) analyse();
   });
   $("[data-json]", el).addEventListener("click", (e) => { e.preventDefault(); navigator.clipboard.writeText(JSON.stringify(c, null, 2)); e.target.textContent = "Copied"; });
+  const runCritic = async () => {
+    const box = $("[data-critic]", el);
+    box.innerHTML = `<span class="spinner"></span>The critic is grading this design against ${RUBRIC.length} criteria…`;
+    try {
+      const r = await chat(loadSettings(), criticPrompt(c), { temperature: 0 });
+      const j = extractJson(r.content);
+      const rows = RUBRIC.map(([k]) => {
+        const sc = Math.max(1, Math.min(5, Math.round(Number(j.scores?.[k]?.score) || 0)));
+        return `<div class="crit"><span class="crit-name">${esc(k.replace(/_/g, " "))}</span><span class="dots">${"●".repeat(sc)}<span class="off">${"●".repeat(5 - sc)}</span></span><span class="small muted">${esc(j.scores?.[k]?.why)}</span></div>`;
+      }).join("");
+      const scores = RUBRIC.map(([k]) => Number(j.scores?.[k]?.score) || 0);
+      const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
+      box.innerHTML = `<div class="crit-head"><div class="v">${avg.toFixed(1)}<span class="small muted"> / 5</span></div><p>${esc(j.verdict)}</p></div>${rows}
+        ${Array.isArray(j.fixes) && j.fixes.length ? `<p class="small" style="margin-top:.6rem"><b>Top fixes</b></p><ol class="small">${j.fixes.map((f) => `<li>${esc(f)}</li>`).join("")}</ol>` : ""}
+        <p class="small muted">Graded by ${esc(r.model)} as an independent reviewer (LLM-as-judge). Treat it as a second opinion, not ground truth.</p>`;
+    } catch (err) {
+      box.innerHTML = `<p class="warn small">${esc(err.message)}</p><button class="ghost" data-critic-run>Try again</button>`;
+      $("[data-critic-run]", box).addEventListener("click", runCritic);
+    }
+  };
+  $("[data-critic-run]", el).addEventListener("click", runCritic);
+  if (meta.source === "model") runCritic();
   return el;
+}
+
+// Power curve: chance the test detects a lift, across true lifts.
+function powerCurve(base, mde, n, alpha) {
+  if (!n || !mde) return "";
+  const W = 320, H = 170, L = 38, B = 28, T = 10, R = 10;
+  const maxX = mde * 2.5;
+  const pts = [];
+  for (let i = 0; i <= 50; i++) {
+    const x = (maxX * i) / 50;
+    const y = i === 0 ? alpha / 2 : powerAt({ baseline: base, liftRel: x, nPerArm: n, alpha }) ?? 0;
+    pts.push([L + (x / maxX) * (W - L - R), T + (1 - y) * (H - T - B)]);
+  }
+  const px = (x) => L + (x / maxX) * (W - L - R), py = (y) => T + (1 - y) * (H - T - B);
+  const path = pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join("");
+  const ticks = [0, mde, mde * 2].map((x) => `<text x="${px(x)}" y="${H - 8}" text-anchor="middle">+${(x * 100).toFixed(x * 100 < 10 ? 1 : 0)}%</text>`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" class="curve" role="img" aria-label="Power curve: chance of detecting each true lift">
+    <line x1="${L}" y1="${py(0.8)}" x2="${W - R}" y2="${py(0.8)}" class="ref"/>
+    <line x1="${px(mde)}" y1="${T}" x2="${px(mde)}" y2="${H - B}" class="ref"/>
+    <line x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}" class="axis"/>
+    <path d="${path}" class="line"/>
+    <circle cx="${px(mde)}" cy="${py(powerAt({ baseline: base, liftRel: mde, nPerArm: n, alpha }) ?? 0)}" r="4" class="dot"/>
+    <text x="${L - 6}" y="${py(1) + 4}" text-anchor="end">100%</text><text x="${L - 6}" y="${py(0.8) + 4}" text-anchor="end">80%</text><text x="${L - 6}" y="${py(0) + 4}" text-anchor="end">0%</text>
+    ${ticks}
+    <text x="${px(mde) + 6}" y="${H - B - 6}">your MDE</text>
+  </svg><p class="small muted" style="margin:0">Chance the test detects each true lift (power), at ${fmt(n)} per arm.</p>`;
 }
 
 // ---------- bets log ----------
@@ -328,7 +414,30 @@ $("#import-bets").addEventListener("change", async (e) => {
 
 // ---------- examples & init ----------
 if (PROVIDERS.hosted.chatUrl && !BYOK) $("#open-settings").hidden = true;
-EXAMPLES.forEach((ex) => $("#examples-list").append(renderCard(ex, { source: "example" })));
+// Casebook: one worked example per page.
+const pages = [];
+let pageIdx = 0;
+$("#book-index").innerHTML = EXAMPLES.map((ex, i) => `<button data-i="${i}" title="${esc(ex.opinion)}">${i + 1}</button>`).join("");
+function turnTo(i, dir = 1) {
+  pageIdx = (i + EXAMPLES.length) % EXAMPLES.length;
+  if (!pages[pageIdx]) pages[pageIdx] = renderCard(EXAMPLES[pageIdx], { source: "example" });
+  const page = $("#book-page");
+  page.classList.remove("flip-l", "flip-r");
+  void page.offsetWidth;
+  page.classList.add(dir > 0 ? "flip-r" : "flip-l");
+  page.replaceChildren(pages[pageIdx]);
+  $("#book-no").textContent = `Case ${pageIdx + 1} of ${EXAMPLES.length}`;
+  document.querySelectorAll("#book-index button").forEach((b) => b.classList.toggle("on", +b.dataset.i === pageIdx));
+}
+$("#book-prev").addEventListener("click", () => turnTo(pageIdx - 1, -1));
+$("#book-next").addEventListener("click", () => turnTo(pageIdx + 1, 1));
+$("#book-index").addEventListener("click", (e) => { if (e.target.dataset.i) turnTo(+e.target.dataset.i, +e.target.dataset.i >= pageIdx ? 1 : -1); });
+document.addEventListener("keydown", (e) => {
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+  if (e.key === "ArrowRight") turnTo(pageIdx + 1, 1);
+  if (e.key === "ArrowLeft") turnTo(pageIdx - 1, -1);
+});
+turnTo(0);
 $("#refclass").innerHTML = `${esc(REFERENCE_CLASS.text)} <a href="${REFERENCE_CLASS.url}" target="_blank" rel="noopener">${esc(REFERENCE_CLASS.source)}</a>`;
 updateModelLabel();
 updateBetCount();
