@@ -1,8 +1,8 @@
-import { PROVIDERS, BYOK, loadSettings, saveSettings, clearKey, listModels, chat, extractJson, validateCard } from "./llm.js?v=5";
-import { systemPrompt, userPrompt, criticPrompt, RUBRIC } from "./prompt.js?v=5";
-import { BENCHMARKS, REFERENCE_CLASS } from "./benchmarks.js?v=5";
-import { sampleSizeProportions, sampleSizeMeans, mdeForSampleSize, durationDays, brier, analyzeAB, powerAt, simulateExperiment, posteriorFromResult } from "./stats.js?v=5";
-import { EXAMPLES } from "./examples.js?v=5";
+import { PROVIDERS, BYOK, loadSettings, saveSettings, clearKey, listModels, chat, extractJson, validateCard } from "./llm.js?v=6";
+import { systemPrompt, userPrompt, criticPrompt, RUBRIC } from "./prompt.js?v=6";
+import { BENCHMARKS, REFERENCE_CLASS } from "./benchmarks.js?v=6";
+import { sampleSizeProportions, sampleSizeMeans, mdeForSampleSize, durationDays, brier, analyzeAB, powerAt, simulateExperiment, posteriorFromResult } from "./stats.js?v=6";
+import { EXAMPLES } from "./examples.js?v=6";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

@@ -14,7 +14,9 @@ const ALLOWED_ORIGINS = ["https://navinaamuthan.github.io", "http://localhost:80
 const UPSTREAM = "https://api.groq.com/openai/v1/chat/completions";
 // Tried in order. Groq's free tier gives each model its own daily token
 // quota, so when one is used up (HTTP 429) the next one answers.
-const MODELS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile"];
+// (qwen3.8-27b and the Llama models are left out: on this key's free tier
+// qwen allows only 1,000 output tokens a minute and Llama isn't enabled.)
+const MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
 const MODEL = MODELS[0];
 // Groq counts max_tokens against the per-minute token limit (8k on the free
 // tier), so keep prompt + max_tokens under it. gpt-oss needs room to reason.
@@ -105,7 +107,7 @@ export default {
       if (![404, 413, 429, 498, 503].includes(upstream.status)) break;
     }
     const msg = last === 429
-      ? `The model's free daily quota is used up on every fallback model. Try again later. (${lastDetail})`
+      ? `The free Groq quota is used up for now (${tried.join("; ")}). Quotas refill on a rolling 24-hour window, so try again in a few minutes, or browse the casebook below.`
       : `The model provider returned an error (${last}). Tried: ${tried.join(", ")}. ${lastDetail}`;
     return json({ error: { message: msg } }, last === 429 ? 429 : 502, cors);
   },

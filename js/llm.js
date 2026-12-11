@@ -1,4 +1,4 @@
-import { HOSTED_API, HOSTED_MODEL_LABEL } from "./config.js?v=5";
+import { HOSTED_API, HOSTED_MODEL_LABEL } from "./config.js?v=6";
 
 // Calls a real model from the browser. The key is read from localStorage and
 // sent only to the provider the user picked. Nothing is sent anywhere else.
@@ -119,7 +119,7 @@ export async function chat(s, messages, { temperature = 0.3 } = {}) {
   if (!r.ok) {
     let msg = text;
     try { msg = JSON.parse(text).error?.message || text; } catch {}
-    throw new Error(`${PROVIDERS[s.provider].label} returned ${r.status}: ${msg.slice(0, 300)}`);
+    throw new Error(`${PROVIDERS[s.provider].label} returned ${r.status}: ${msg.slice(0, 600)}`);
   }
   const j = JSON.parse(text);
   return {

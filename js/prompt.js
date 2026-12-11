@@ -1,4 +1,4 @@
-import { benchmarkListForPrompt, REFERENCE_CLASS } from "./benchmarks.js?v=5";
+import { benchmarkListForPrompt, REFERENCE_CLASS } from "./benchmarks.js?v=6";
 
 export function systemPrompt() {
   return `You are an experiment designer who thinks in bets. The user gives you a product opinion.
