@@ -1,4 +1,4 @@
-import { HOSTED_API, HOSTED_MODEL_LABEL } from "./config.js";
+import { HOSTED_API, HOSTED_MODEL_LABEL } from "./config.js?v=5";
 
 // Calls a real model from the browser. The key is read from localStorage and
 // sent only to the provider the user picked. Nothing is sent anywhere else.
