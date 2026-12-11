@@ -42,3 +42,33 @@ test("duration, brier, posterior", () => {
   assert.equal(brier(0.7, 1).toFixed(2), "0.09");
   assert.ok(Math.abs(posterior(0.5, 3) - 0.75) < 1e-12);
 });
+
+import { analyzeAB } from "../js/stats.js";
+
+test("analyzeAB: clear win is 'held' with correct p-value", () => {
+  // 10% vs 12% with 5,000 per arm: z ≈ 3.18, p ≈ 0.0015
+  const r = analyzeAB({ nA: 5000, xA: 500, nB: 5000, xB: 600, mdeRel: 0.05 });
+  assert.equal(r.verdict, "held");
+  assert.ok(Math.abs(r.pValue - 0.0015) < 0.0003, r.pValue);
+});
+
+test("analyzeAB: tight null result is 'killed'", () => {
+  const r = analyzeAB({ nA: 200000, xA: 20000, nB: 200000, xB: 20050, mdeRel: 0.05 });
+  assert.equal(r.verdict, "killed");
+});
+
+test("analyzeAB: small noisy test is 'inconclusive'", () => {
+  const r = analyzeAB({ nA: 1000, xA: 100, nB: 1000, xB: 110, mdeRel: 0.05 });
+  assert.equal(r.verdict, "inconclusive");
+});
+
+test("analyzeAB: sample ratio mismatch is 'invalid'", () => {
+  // 50,000 vs 48,800 on a 50/50 split: chi-square ≈ 14.6, p ≈ 0.0001
+  const r = analyzeAB({ nA: 50000, xA: 5000, nB: 48800, xB: 5100, mdeRel: 0.05 });
+  assert.equal(r.verdict, "invalid");
+});
+
+test("analyzeAB: below planned sample is 'running'", () => {
+  const r = analyzeAB({ nA: 900, xA: 90, nB: 900, xB: 140, plannedPerArm: 5000 });
+  assert.equal(r.verdict, "running");
+});

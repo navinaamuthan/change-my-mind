@@ -1,6 +1,8 @@
 # The method: designing the experiment that could change your mind
 
-Most product opinions are never tested. They are argued. This method turns an opinion into a bet with stated odds and a test that could lose it. It has ten steps. Each step comes from a source that has held up in practice, listed at the end.
+Most product opinions are never tested. They are argued.
+
+**Scope.** The method is for product changes whose effect shows up in user behaviour within weeks: conversion, activation, retention, clicks. It is weaker for long-horizon claims (brand, 12-month churn), where it designs a test of the leading indicator and says so. This method turns an opinion into a bet with stated odds and a test that could lose it. It has ten steps. Each step comes from a source that has held up in practice, listed at the end.
 
 ## 1. Make the claim falsifiable
 
@@ -58,9 +60,19 @@ The tool also reports run length at your daily traffic and the smallest lift you
 
 These numbers are computed in the browser by `js/stats.js` and checked by unit tests. The model proposes the inputs; it does not do the arithmetic.
 
-## 7. Write the kill threshold before seeing data
+## 7. Write the decision rule before seeing data
 
-Decide in advance what result ends the idea, for example: "If the 95% CI upper bound for lift is below +3%, we drop it." This is pre-registration, which Nosek et al. (2018) argue is the main defence against reading what you hoped for into noisy data. It also stops "peeking", stopping a test as soon as it looks good, which inflates false positives.
+Decide in advance what each possible result means. This is pre-registration, which Nosek et al. (2018) argue is the main defence against reading what you hoped for into noisy data. The tool uses one rule for every test, with the minimum detectable effect from step 6 as the line between "matters" and "doesn't":
+
+| Result after the planned sample | Verdict |
+|---|---|
+| Sample ratio mismatch (chi-square p < 0.001) | **Invalid.** The split is broken; fix it before reading anything else (Kohavi et al., 2020, ch. 21). |
+| Fewer units than planned | **Keep running.** Stopping when the result looks good ("peeking") inflates false positives. |
+| 95% CI for the lift is entirely above zero | **Held.** The claim survived a test that could have killed it. Check guardrails before shipping. |
+| 95% CI upper bound is below the MDE | **Killed.** Any real effect is too small to be worth it. |
+| Anything else | **Inconclusive.** Decide on cost, or run a larger test. Don't call it a win. |
+
+The kill threshold on each card states this rule in plain words for that opinion. If you need to look at results before the planned sample, use a sequential method designed for it rather than repeated fixed-sample tests.
 
 ## 8. Run the cheapest test that produces real behaviour
 
@@ -72,15 +84,16 @@ Gary Klein's pre-mortem asks the team to assume the project has already failed a
 
 ## 10. State your confidence as a bet, then score it
 
-Annie Duke's question "Wanna bet?" turns an opinion into a probability. The tool asks for a prior from 1% to 99% that the claim is true, anchored on the outside view (Kahneman & Lovallo, 1993): at Google and Bing only about 10–20% of experiments produce positive results, and at Microsoft about one third are positive, one third neutral and one third negative (Kohavi & Thomke, 2017). Starting above 50% needs a reason.
+Annie Duke's question "Wanna bet?" turns an opinion into a probability. The tool asks for a prior from 1% to 99% that the claim is true, anchored on the outside view (Kahneman & Lovallo, 1993): at Google and Bing only about 10–20% of experiments produce positive results, and at Microsoft about one third are positive, one third neutral and one third negative (Kohavi & Thomke, 2017). Starting above 50% needs a reason. These rates describe ideas that reached an A/B test at companies with mature experimentation, so they are a reference class, not a law: an idea already backed by a cheap test can start higher.
 
-After the test, the bets log records the outcome and your updated confidence, and scores each resolved bet with the Brier score, (forecast − outcome)². A Brier score of 0 is perfect and 0.25 is what always saying 50% earns. Tetlock and Gardner show that keeping score like this is how forecasters improve.
+After the test, the bets log records the outcome and your updated confidence, and scores each resolved bet with the Brier score, (forecast − outcome)². A Brier score of 0 is perfect and 0.25 is what always saying 50% earns. Inconclusive and invalid results are left out of the score, and the log shows how many there are, because a log that quietly drops its losses is not calibrated. Tetlock and Gardner show that keeping score like this is how forecasters improve.
 
 ## Sources
 
 - Popper, K. (1959). *The Logic of Scientific Discovery*. Hutchinson. (Original German edition 1934.)
 - Duke, A. (2018). *Thinking in Bets: Making Smarter Decisions When You Don't Have All the Facts*. Portfolio.
 - Kohavi, R., Tang, D., & Xu, Y. (2020). *Trustworthy Online Controlled Experiments: A Practical Guide to A/B Testing*. Cambridge University Press.
+- Kohavi, R., Tang, D., Xu, Y., et al. on sample ratio mismatch: see *Trustworthy Online Controlled Experiments*, chapter 21, "Sample Ratio Mismatch and Other Trust-Related Guardrail Metrics".
 - Kohavi, R., & Thomke, S. (2017). The Surprising Power of Online Experiments. *Harvard Business Review*, 95(5). https://hbr.org/2017/09/the-surprising-power-of-online-experiments
 - Klein, G. (2007). Performing a Project Premortem. *Harvard Business Review*, 85(9), 18–19.
 - Mitchell, D. J., Russo, J. E., & Pennington, N. (1989). Back to the future: Temporal perspective in the explanation of events. *Journal of Behavioral Decision Making*, 2(1), 25–38.

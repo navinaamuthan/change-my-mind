@@ -12,7 +12,7 @@ Method (follow every step):
 5. Baseline: if one of these public benchmarks fits, use its key; otherwise give your own estimate and set benchmark_key to null.
 ${benchmarkListForPrompt()}
 6. Minimum detectable effect: the smallest relative change in the primary metric that would change the decision. Be realistic; most real changes move metrics by 1–10% relative.
-7. Kill threshold, decided before seeing data: a concrete rule such as "If the 95% CI for the lift excludes +X% after N users, we drop the idea".
+7. Kill threshold, decided before seeing data. The tool applies this rule to the results: after the planned sample, the claim HOLDS if the 95% CI for the lift is entirely above zero, is KILLED if the CI upper bound is below the MDE, and is otherwise INCONCLUSIVE. Write the kill threshold as that rule in plain words for this opinion, plus any guardrail breach that also kills it, and for a non-A/B cheapest test, the result that kills it at that rung.
 8. Cheapest test first (pretotyping / evidence ladder): choose the cheapest test that produces real behaviour (fake door, smoke test, concierge, Wizard of Oz, painted door, survey only if nothing else works, A/B test). Give cost and time. Then the next 1–2 rungs if it passes.
 9. Pre-mortem (Klein): imagine the experiment "succeeded" but the decision was still wrong. Give 3 reasons (novelty effect, selection bias, sample ratio mismatch, metric gaming, seasonality, etc.).
 10. Confidence as a bet (Annie Duke): give a prior probability (0–1) that the claim is TRUE. Anchor on the outside view: ${REFERENCE_CLASS.text} Explain the adjustment from that base rate. Say what result would move you most.

@@ -8,7 +8,7 @@ Live: https://navinaamuthan.github.io/change-my-mind/
 
 ## The problem
 
-Product teams argue about opinions: "guest checkout will lift conversion", "dark mode will help retention", "users will pay for AI summaries". The loudest view usually wins, and the idea ships without anyone saying what result would have proved it wrong. Industry data says most of those opinions are wrong. At Google and Bing only about 10–20% of experiments produce positive results, and at Microsoft roughly a third do (Kohavi & Thomke, HBR 2017).
+Product teams argue about opinions: "guest checkout will lift conversion", "dark mode will help retention", "users will pay for AI summaries". The loudest view usually wins, and the idea ships without anyone saying what result would have proved it wrong. When ideas are tested, most don't win: at Google and Bing only about 10–20% of experiments produce positive results, and at Microsoft roughly a third do (Kohavi & Thomke, HBR 2017).
 
 ## What it does
 
@@ -25,7 +25,7 @@ You type an opinion. A real language model (Grok, Claude, GPT or any model on Op
 - a **pre-mortem**: three ways the result could fool you
 - your **confidence as a bet**, anchored on the base rate above
 
-Then you **log the bet**. When the test finishes, you record whether the claim held, and the bets log scores your calibration with the Brier score.
+Then you **log the bet**. When the test finishes, you enter users and conversions for each arm. The card checks for sample ratio mismatch, computes the lift, confidence interval and p-value, and applies the decision rule you committed to: held, killed, inconclusive, invalid or keep running. The outcome goes into the bets log, which scores your calibration with the Brier score.
 
 ## Design decisions
 
@@ -33,7 +33,9 @@ Then you **log the bet**. When the test finishes, you record whether the claim h
 
 **Benchmarks are curated, not generated.** The model can only cite a benchmark from a fixed list, each read from its source. Anything else is shown as an estimate in red.
 
-**Bring your own key.** GitHub Pages is static hosting, so any key in the page would be public. Instead, you paste your OpenRouter or xAI key in Model settings. It is stored only in your browser's localStorage and sent only to the provider you choose. For sharing with people who have no key, `worker/worker.js` is a small Cloudflare Worker that keeps the key as a server-side secret.
+**One decision rule, set before the data.** Every card uses the same pre-registered rule (see METHOD.md, step 7), so a flat result can't be reinterpreted as a win after the fact.
+
+**Bring your own key.** GitHub Pages is static hosting, so any key in the page would be public. Instead, you paste your OpenRouter or xAI key in Model settings. It is stored only in your browser's localStorage and sent only to the provider you choose. All model output is HTML-escaped and a Content Security Policy blocks inline scripts, which protects the stored key from injected code. For sharing with people who have no key, `worker/worker.js` is a small Cloudflare Worker that keeps the key as a server-side secret.
 
 **Planning tells you when not to test.** If a test would take more than eight weeks at your traffic, the card says so. The dark-mode example shows this: a 5% lift on 7% day-30 retention needs about 85,000 users per arm.
 

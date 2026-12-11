@@ -63,3 +63,5 @@ dialog::backdrop { background: rgb(0 0 0 / 0.4); }
 footer { text-align: center; padding: 2rem 1rem; }
 .spinner { display: inline-block; width: 1em; height: 1em; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -2px; margin-right: 0.4rem; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.results summary { cursor: pointer; }
+.verdict-held .v { color: var(--ok); } .verdict-killed .v, .verdict-invalid .v { color: var(--bad); }

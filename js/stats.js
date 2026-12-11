@@ -95,3 +95,49 @@ export function posterior(prior, likelihoodRatio) {
   const odds = (prior / (1 - prior)) * likelihoodRatio;
   return odds / (1 + odds);
 }
+
+// Analyse a finished A/B test on a proportion metric and apply the
+// pre-registered decision rule:
+//   SRM p < 0.001          -> invalid (traffic split is broken, don't trust it)
+//   n below plan           -> underpowered, keep running
+//   CI lower bound > 0     -> held (significant improvement)
+//   CI upper bound < MDE   -> killed (any real effect is too small to matter)
+//   otherwise              -> inconclusive
+export function analyzeAB({ nA, xA, nB, xB, alpha = 0.05, mdeRel = null, plannedPerArm = null, split = 0.5 }) {
+  if (!(nA > 0 && nB > 0) || xA < 0 || xB < 0 || xA > nA || xB > nB) return null;
+  const pA = xA / nA, pB = xB / nB;
+  const diff = pB - pA;
+  const z = normInv(1 - alpha / 2);
+  const se = Math.sqrt(pA * (1 - pA) / nA + pB * (1 - pB) / nB);
+  const ciAbs = [diff - z * se, diff + z * se];
+  const pPool = (xA + xB) / (nA + nB);
+  const sePool = Math.sqrt(pPool * (1 - pPool) * (1 / nA + 1 / nB));
+  const zStat = sePool > 0 ? diff / sePool : 0;
+  const pValue = 2 * (1 - normCdf(Math.abs(zStat)));
+  // Sample ratio mismatch: chi-square goodness of fit, 1 df.
+  const N = nA + nB, eA = N * split, eB = N * (1 - split);
+  const chi2 = (nA - eA) ** 2 / eA + (nB - eB) ** 2 / eB;
+  const srmP = 2 * (1 - normCdf(Math.sqrt(chi2)));
+  // Relative CI divides the absolute CI by the control rate. This ignores the
+  // uncertainty in pA, which is small at the sample sizes this tool plans for.
+  const rel = pA > 0 ? { lift: diff / pA, ci: [ciAbs[0] / pA, ciAbs[1] / pA] } : null;
+
+  let verdict, reason;
+  if (srmP < 0.001) {
+    verdict = "invalid";
+    reason = `Sample ratio mismatch (p = ${srmP.toExponential(1)}): the arms got different traffic than planned, so the result can't be trusted. Find the bug first.`;
+  } else if (plannedPerArm && Math.min(nA, nB) < plannedPerArm) {
+    verdict = "running";
+    reason = `Only ${Math.min(nA, nB).toLocaleString()} of ${plannedPerArm.toLocaleString()} planned units per arm. Don't stop early; peeking inflates false positives.`;
+  } else if (ciAbs[0] > 0) {
+    verdict = "held";
+    reason = "The whole confidence interval is above zero: the claim survived a test that could have killed it. Check guardrails before shipping.";
+  } else if (rel && mdeRel != null && rel.ci[1] < mdeRel) {
+    verdict = "killed";
+    reason = `The upper end of the interval (+${(rel.ci[1] * 100).toFixed(1)}%) is below the minimum worthwhile lift (+${(mdeRel * 100).toFixed(1)}%). Any real effect is too small to matter.`;
+  } else {
+    verdict = "inconclusive";
+    reason = "The interval includes both zero and a worthwhile lift. The test can't tell; decide on cost, or run a bigger test.";
+  }
+  return { pA, pB, diff, ciAbs, rel, pValue, srmP, verdict, reason };
+}
