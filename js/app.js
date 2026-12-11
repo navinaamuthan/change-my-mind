@@ -1,4 +1,4 @@
-import { PROVIDERS, loadSettings, saveSettings, clearKey, listModels, chat, extractJson, validateCard } from "./llm.js";
+import { PROVIDERS, BYOK, loadSettings, saveSettings, clearKey, listModels, chat, extractJson, validateCard } from "./llm.js";
 import { systemPrompt, userPrompt } from "./prompt.js";
 import { BENCHMARKS, REFERENCE_CLASS } from "./benchmarks.js";
 import { sampleSizeProportions, sampleSizeMeans, mdeForSampleSize, durationDays, brier, analyzeAB } from "./stats.js";
@@ -22,7 +22,7 @@ const dlg = $("#settings");
 function fillSettings() {
   const s = loadSettings();
   const sel = $("#provider");
-  sel.innerHTML = Object.entries(PROVIDERS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join("");
+  sel.innerHTML = Object.entries(PROVIDERS).filter(([k]) => k !== "hosted" || PROVIDERS.hosted.chatUrl).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join("");
   sel.value = s.provider;
   $("#api-key").value = s.key;
   $("#proxy-url").value = s.proxyUrl;
@@ -32,7 +32,7 @@ function fillSettings() {
 function syncProviderUi() {
   const p = PROVIDERS[$("#provider").value];
   const isProxy = $("#provider").value === "proxy";
-  $("#key-wrap").hidden = isProxy;
+  $("#key-wrap").hidden = isProxy || $("#provider").value === "hosted";
   $("#proxy-wrap").hidden = !isProxy;
   $("#api-key").placeholder = p.keyHint;
   $("#key-link").href = p.keyUrl || "#";
@@ -74,6 +74,10 @@ $("#test-model").addEventListener("click", async () => {
 });
 function updateModelLabel() {
   const s = loadSettings();
+  if (s.provider === "hosted") {
+    $("#model-label").textContent = `Powered by ${PROVIDERS.hosted.defaultModel}`;
+    return;
+  }
   const ready = s.provider === "proxy" ? !!s.proxyUrl : !!s.key;
   $("#model-label").innerHTML = ready
     ? `Using ${esc(s.model || PROVIDERS[s.provider].defaultModel)} via ${esc(PROVIDERS[s.provider].label)}`
@@ -323,6 +327,7 @@ $("#import-bets").addEventListener("change", async (e) => {
 });
 
 // ---------- examples & init ----------
+if (PROVIDERS.hosted.chatUrl && !BYOK) $("#open-settings").hidden = true;
 EXAMPLES.forEach((ex) => $("#examples-list").append(renderCard(ex, { source: "example" })));
 $("#refclass").innerHTML = `${esc(REFERENCE_CLASS.text)} <a href="${REFERENCE_CLASS.url}" target="_blank" rel="noopener">${esc(REFERENCE_CLASS.source)}</a>`;
 updateModelLabel();

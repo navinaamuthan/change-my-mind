@@ -1,52 +1,69 @@
-// Optional Cloudflare Worker proxy, for when you want to share the site with
-// people who don't have their own key. The key lives in a Worker secret, never
-// in the page or the repo.
+// Cloudflare Worker that lets the public site call Groq without exposing the
+// key. The key lives in the Worker secret GROQ_API_KEY, never in the page or
+// the repo.
 //
-// Deploy:
-//   npm create cloudflare@latest change-my-mind-proxy   (choose "Hello World" Worker)
-//   copy this file over src/index.js
-//   npx wrangler secret put OPENROUTER_API_KEY
-//   npx wrangler deploy
-// Then pick "My own proxy" in the site's Model settings and paste the Worker URL.
+// Deploy (dashboard): Workers & Pages -> Create -> Worker -> paste this file ->
+// Deploy -> Settings -> Variables and Secrets -> add secret GROQ_API_KEY.
+// Deploy (CLI): npx wrangler deploy worker/worker.js --name change-my-mind-api
+//               npx wrangler secret put GROQ_API_KEY --name change-my-mind-api
 //
-// Anyone who can load your site can spend through this proxy, so set a credit
-// limit on the OpenRouter key and keep ALLOWED_ORIGIN to your Pages domain.
+// Protections: only the Pages origin may call it, the model is pinned, output
+// length is capped, and each IP gets a small hourly allowance.
 
-const ALLOWED_ORIGIN = "https://navinaamuthan.github.io";
-const UPSTREAM = "https://openrouter.ai/api/v1/chat/completions";
-const ALLOWED_MODELS = null; // e.g. ["x-ai/grok-4.7"] to pin models
+const ALLOWED_ORIGINS = ["https://navinaamuthan.github.io", "http://localhost:8000", "http://localhost:8765"];
+const UPSTREAM = "https://api.groq.com/openai/v1/chat/completions";
+const MODEL = "openai/gpt-oss-120b";
+const MAX_TOKENS = 4000;
+const PER_IP_PER_HOUR = 30;
+
+const hits = new Map(); // per-isolate, best effort
+
+function corsHeaders(origin) {
+  return {
+    "Access-Control-Allow-Origin": ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Vary": "Origin",
+  };
+}
+
+function json(body, status, cors) {
+  return new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+}
 
 export default {
   async fetch(request, env) {
-    const cors = {
-      "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, HTTP-Referer, X-Title",
-    };
+    const origin = request.headers.get("Origin") || "";
+    const cors = corsHeaders(origin);
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
-    if (request.method !== "POST") return new Response("POST only", { status: 405, headers: cors });
-    if (request.headers.get("Origin") !== ALLOWED_ORIGIN) return new Response("Forbidden origin", { status: 403, headers: cors });
+    if (request.method === "GET") return json({ ok: true, model: MODEL, configured: !!env.GROQ_API_KEY }, 200, cors);
+    if (request.method !== "POST") return json({ error: { message: "POST only" } }, 405, cors);
+    if (!ALLOWED_ORIGINS.includes(origin)) return json({ error: { message: "Forbidden origin" } }, 403, cors);
+    if (!env.GROQ_API_KEY) return json({ error: { message: "Server key not configured" } }, 500, cors);
+
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    const hour = Math.floor(Date.now() / 3.6e6);
+    const k = `${ip}:${hour}`;
+    const n = (hits.get(k) || 0) + 1;
+    hits.set(k, n);
+    if (hits.size > 5000) hits.clear();
+    if (n > PER_IP_PER_HOUR) return json({ error: { message: "Hourly limit reached. Try again later." } }, 429, cors);
 
     let body;
-    try { body = await request.json(); } catch { return new Response("Bad JSON", { status: 400, headers: cors }); }
-    if (ALLOWED_MODELS && !ALLOWED_MODELS.includes(body.model)) {
-      return new Response(JSON.stringify({ error: { message: "Model not allowed" } }), { status: 400, headers: { ...cors, "Content-Type": "application/json" } });
-    }
-    body.max_tokens = Math.min(body.max_tokens || 2500, 2500);
+    try { body = await request.json(); } catch { return json({ error: { message: "Bad JSON" } }, 400, cors); }
+    if (!Array.isArray(body.messages) || body.messages.length > 6) return json({ error: { message: "Bad request" } }, 400, cors);
+    if (JSON.stringify(body.messages).length > 20000) return json({ error: { message: "Request too large" } }, 413, cors);
 
     const upstream = await fetch(UPSTREAM, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
-        "HTTP-Referer": ALLOWED_ORIGIN,
-        "X-Title": "Change My Mind",
-      },
-      body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.GROQ_API_KEY}` },
+      body: JSON.stringify({
+        model: MODEL,
+        messages: body.messages,
+        temperature: typeof body.temperature === "number" ? Math.min(Math.max(body.temperature, 0), 1) : 0.3,
+        max_tokens: MAX_TOKENS,
+      }),
     });
-    return new Response(upstream.body, {
-      status: upstream.status,
-      headers: { ...cors, "Content-Type": "application/json" },
-    });
+    return new Response(upstream.body, { status: upstream.status, headers: { ...cors, "Content-Type": "application/json" } });
   },
 };

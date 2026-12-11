@@ -35,7 +35,7 @@ Then you **log the bet**. When the test finishes, you enter users and conversion
 
 **One decision rule, set before the data.** Every card uses the same pre-registered rule (see METHOD.md, step 7), so a flat result can't be reinterpreted as a win after the fact.
 
-**Bring your own key.** GitHub Pages is static hosting, so any key in the page would be public. Instead, you paste your OpenRouter or xAI key in Model settings. It is stored only in your browser's localStorage and sent only to the provider you choose. All model output is HTML-escaped and a Content Security Policy blocks inline scripts, which protects the stored key from injected code. For sharing with people who have no key, `worker/worker.js` is a small Cloudflare Worker that keeps the key as a server-side secret.
+**The key never reaches the browser.** GitHub Pages is static hosting, so any key in the page would be public. The site calls a small Cloudflare Worker ([`worker/worker.js`](worker/worker.js)) that holds the Groq key as a server-side secret and forwards requests to `openai/gpt-oss-120b`. The Worker only accepts calls from this site, pins the model, caps output length and limits each visitor to 30 runs an hour. Visitors need no setup. Add `?byok` to the URL to use your own OpenRouter, xAI or Groq key instead; that key stays in your browser's localStorage.
 
 **Planning tells you when not to test.** If a test would take more than eight weeks at your traffic, the card says so. The dark-mode example shows this: a 5% lift on 7% day-30 retention needs about 85,000 users per arm.
 
@@ -56,12 +56,9 @@ The Worked examples tab has eight opinions run through the method by hand. Chang
 
 ## Use it
 
-1. Open the live site and press **⚙ Model**.
-2. Choose **OpenRouter** (recommended; Grok models are available there as `x-ai/grok-4.7` (the default)) and paste a key from https://openrouter.ai/keys. Set a credit limit on the key.
-3. Press **Test connection**, then **Save**.
-4. Type an opinion and press **Design the experiment**.
+Open the live site, type an opinion and press **Design the experiment**. That's it.
 
-Groq (a different company from Grok: fast hosting for open models such as Llama and gpt-oss) is also supported with a `gsk_` key from https://console.groq.com/keys. xAI direct is also offered. If xAI blocks browser requests (CORS), the page says so; use Grok through OpenRouter instead.
+To use your own model instead, open the site with `?byok` at the end of the URL, press **⚙ Model**, pick OpenRouter, xAI or Groq, and paste your key.
 
 ## As a Claude Skill
 

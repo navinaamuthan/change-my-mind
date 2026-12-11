@@ -1,7 +1,19 @@
+import { HOSTED_API, HOSTED_MODEL_LABEL } from "./config.js";
+
 // Calls a real model from the browser. The key is read from localStorage and
 // sent only to the provider the user picked. Nothing is sent anywhere else.
 
+export const BYOK = typeof location !== "undefined" && new URLSearchParams(location.search).has("byok");
+
 export const PROVIDERS = {
+  hosted: {
+    label: "Change My Mind server",
+    chatUrl: HOSTED_API,
+    modelsUrl: "",
+    defaultModel: HOSTED_MODEL_LABEL,
+    keyHint: "",
+    keyUrl: "",
+  },
   openrouter: {
     label: "OpenRouter",
     chatUrl: "https://openrouter.ai/api/v1/chat/completions",
@@ -39,10 +51,14 @@ export const PROVIDERS = {
 const LS = "cmm.settings.v1";
 
 export function loadSettings() {
+  const hosted = { provider: "hosted", model: "", key: "", proxyUrl: "" };
+  if (HOSTED_API && !BYOK) return hosted;
   try {
-    return { provider: "openrouter", model: "", key: "", proxyUrl: "", ...JSON.parse(localStorage.getItem(LS) || "{}") };
+    const s = { provider: "openrouter", model: "", key: "", proxyUrl: "", ...JSON.parse(localStorage.getItem(LS) || "{}") };
+    if (s.provider === "hosted" && !HOSTED_API) s.provider = "openrouter";
+    return s;
   } catch {
-    return { provider: "openrouter", model: "", key: "", proxyUrl: "" };
+    return { ...hosted, provider: "openrouter" };
   }
 }
 
@@ -76,7 +92,7 @@ export async function chat(s, messages, { temperature = 0.3 } = {}) {
   const url = endpoint(s);
   if (!url) throw new Error("Set a proxy URL in Settings first.");
   const headers = { "Content-Type": "application/json" };
-  if (s.provider !== "proxy") {
+  if (s.provider !== "proxy" && s.provider !== "hosted") {
     if (!s.key) throw new Error("Add your API key in Settings. It stays in this browser only.");
     headers.Authorization = `Bearer ${s.key}`;
   }
@@ -94,7 +110,7 @@ export async function chat(s, messages, { temperature = 0.3 } = {}) {
     });
   } catch (e) {
     throw new Error(
-      s.provider === "xai"
+      s.provider === "hosted" ? `Could not reach the model server: ${e.message}` : s.provider === "xai"
         ? "The browser could not reach api.x.ai. xAI may block direct browser calls (CORS). Use OpenRouter with a Grok model, or the proxy option."
         : `Network error: ${e.message}`
     );
