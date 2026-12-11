@@ -58,7 +58,7 @@ export default {
     if (JSON.stringify(body.messages).length > 20000) return json({ error: { message: "Request too large" } }, 413, cors);
 
     const temperature = typeof body.temperature === "number" ? Math.min(Math.max(body.temperature, 0), 1) : 0.3;
-    let last = null;
+    let last = null, lastDetail = "";
     for (const model of MODELS) {
       const upstream = await fetch(UPSTREAM, {
         method: "POST",
@@ -69,13 +69,16 @@ export default {
         return new Response(upstream.body, { status: 200, headers: { ...cors, "Content-Type": "application/json", "X-Model": model } });
       }
       last = upstream.status;
-      // Only fall through on quota or capacity errors; anything else is returned.
-      if (![429, 498, 503].includes(upstream.status)) break;
+      let detail = "";
+      try { detail = (await upstream.json()).error?.message || ""; } catch {}
+      // Strip anything that identifies the account before it reaches a browser.
+      lastDetail = `${model}: ${detail.replace(/org_[A-Za-z0-9]+/g, "org_…").replace(/https?:\/\/\S+/g, "").slice(0, 200)}`;
+      // Fall through on quota, capacity or model-availability errors.
+      if (![404, 429, 498, 503].includes(upstream.status)) break;
     }
-    // Upstream error bodies can name the account; return a clean message instead.
     const msg = last === 429
-      ? "The model's free daily quota is used up on every fallback model. Try again later."
-      : `The model provider returned an error (${last}). Try again in a minute.`;
+      ? `The model's free daily quota is used up on every fallback model. Try again later. (${lastDetail})`
+      : `The model provider returned an error (${last}). ${lastDetail}`;
     return json({ error: { message: msg } }, last === 429 ? 429 : 502, cors);
   },
 };
