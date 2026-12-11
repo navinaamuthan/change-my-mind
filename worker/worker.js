@@ -16,7 +16,9 @@ const UPSTREAM = "https://api.groq.com/openai/v1/chat/completions";
 // quota, so when one is used up (HTTP 429) the next one answers.
 const MODELS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile"];
 const MODEL = MODELS[0];
-const MAX_TOKENS = 8000; // gpt-oss reasons before answering; leave room
+// Groq counts max_tokens against the per-minute token limit (8k on the free
+// tier), so keep prompt + max_tokens under it. gpt-oss needs room to reason.
+const MAX_TOKENS = 4500;
 const PER_IP_PER_HOUR = 60; // each design uses 2 calls: designer + critic
 
 const hits = new Map(); // per-isolate, best effort
@@ -81,7 +83,8 @@ export default {
       let detail = "";
       try { detail = (await upstream.json()).error?.message || ""; } catch {}
       // Strip anything that identifies the account before it reaches a browser.
-      tried.push(`${model} → ${upstream.status}`);
+      const clean = detail.replace(/org_[A-Za-z0-9]+/g, "org_…").replace(/https?:\/\/\S+/g, "");
+      tried.push(`${model} → ${upstream.status}${upstream.status === 429 ? ` (${clean.match(/on (tokens|requests) per (minute|day) \((\w+)\)/)?.[0] || "rate limit"}, retry ${clean.match(/try again in ([\d.ms]+)/i)?.[1] || "later"})` : ""}`);
       lastDetail = `${model}: ${detail.replace(/org_[A-Za-z0-9]+/g, "org_…").replace(/https?:\/\/\S+/g, "").slice(0, 200)}`;
       // Fall through on quota, capacity or model-availability errors.
       if (![404, 429, 498, 503].includes(upstream.status)) break;

@@ -17,7 +17,7 @@ test("forwards to Groq with the secret and a pinned model", async () => {
   assert.equal(seen.init.headers.Authorization, "Bearer test-secret");
   const sent = JSON.parse(seen.init.body);
   assert.equal(sent.model, "openai/gpt-oss-120b");
-  assert.equal(sent.max_tokens, 8000);
+  assert.equal(sent.max_tokens, 4500);
 });
 
 test("rejects other origins and never leaks the key", async () => {
