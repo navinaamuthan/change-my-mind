@@ -40,3 +40,20 @@ test("rate limits a single IP", async () => {
   for (let i = 0; i < 61; i++) last = await worker.fetch(mk(), env);
   assert.equal(last.status, 429);
 });
+
+test("falls back to the next model on 429 and hides upstream error details", async () => {
+  const tried = [];
+  globalThis.fetch = async (url, init) => {
+    const m = JSON.parse(init.body).model; tried.push(m);
+    if (m === "openai/gpt-oss-120b") return new Response('{"error":{"message":"org_secret rate limit"}}', { status: 429 });
+    return new Response('{"model":"' + m + '","choices":[{"message":{"content":"ok"}}]}', { status: 200 });
+  };
+  const r = await worker.fetch(req({ messages: [{ role: "user", content: "hi" }] }), env);
+  assert.equal(r.status, 200);
+  assert.deepEqual(tried, ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"]);
+
+  globalThis.fetch = async () => new Response('{"error":{"message":"org_secret rate limit"}}', { status: 429 });
+  const r2 = await worker.fetch(req({ messages: [{ role: "user", content: "hi" }] }), env);
+  assert.equal(r2.status, 429);
+  assert.ok(!(await r2.text()).includes("org_secret"));
+});

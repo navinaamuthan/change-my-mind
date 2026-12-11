@@ -12,7 +12,10 @@
 
 const ALLOWED_ORIGINS = ["https://navinaamuthan.github.io", "http://localhost:8000", "http://localhost:8765"];
 const UPSTREAM = "https://api.groq.com/openai/v1/chat/completions";
-const MODEL = "openai/gpt-oss-120b";
+// Tried in order. Groq's free tier gives each model its own daily token
+// quota, so when one is used up (HTTP 429) the next one answers.
+const MODELS = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant"];
+const MODEL = MODELS[0];
 const MAX_TOKENS = 8000; // gpt-oss reasons before answering; leave room
 const PER_IP_PER_HOUR = 60; // each design uses 2 calls: designer + critic
 
@@ -54,16 +57,25 @@ export default {
     if (!Array.isArray(body.messages) || body.messages.length > 6) return json({ error: { message: "Bad request" } }, 400, cors);
     if (JSON.stringify(body.messages).length > 20000) return json({ error: { message: "Request too large" } }, 413, cors);
 
-    const upstream = await fetch(UPSTREAM, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.GROQ_API_KEY}` },
-      body: JSON.stringify({
-        model: MODEL,
-        messages: body.messages,
-        temperature: typeof body.temperature === "number" ? Math.min(Math.max(body.temperature, 0), 1) : 0.3,
-        max_tokens: MAX_TOKENS,
-      }),
-    });
-    return new Response(upstream.body, { status: upstream.status, headers: { ...cors, "Content-Type": "application/json" } });
+    const temperature = typeof body.temperature === "number" ? Math.min(Math.max(body.temperature, 0), 1) : 0.3;
+    let last = null;
+    for (const model of MODELS) {
+      const upstream = await fetch(UPSTREAM, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.GROQ_API_KEY}` },
+        body: JSON.stringify({ model, messages: body.messages, temperature, max_tokens: MAX_TOKENS }),
+      });
+      if (upstream.ok) {
+        return new Response(upstream.body, { status: 200, headers: { ...cors, "Content-Type": "application/json", "X-Model": model } });
+      }
+      last = upstream.status;
+      // Only fall through on quota or capacity errors; anything else is returned.
+      if (![429, 498, 503].includes(upstream.status)) break;
+    }
+    // Upstream error bodies can name the account; return a clean message instead.
+    const msg = last === 429
+      ? "The model's free daily quota is used up on every fallback model. Try again later."
+      : `The model provider returned an error (${last}). Try again in a minute.`;
+    return json({ error: { message: msg } }, last === 429 ? 429 : 502, cors);
   },
 };
