@@ -57,6 +57,7 @@ function readSettingsForm() {
   };
 }
 $("#provider").addEventListener("change", syncProviderUi);
+$("#api-key").addEventListener("change", refreshModels);
 $("#open-settings").addEventListener("click", () => { fillSettings(); $("#test-result").textContent = ""; dlg.showModal(); });
 $("#settings-form").addEventListener("submit", (e) => {
   if (e.submitter?.value === "save") saveSettings(readSettingsForm());

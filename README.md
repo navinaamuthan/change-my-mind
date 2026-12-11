@@ -12,7 +12,7 @@ Product teams argue about opinions: "guest checkout will lift conversion", "dark
 
 ## What it does
 
-You type an opinion. A real language model (Grok, Claude, GPT or any model on OpenRouter) designs the experiment using a ten-step method, and the page returns an experiment card with:
+You type an opinion. A real language model (Grok, Claude, GPT or any model on OpenRouter, or open models on Groq) designs the experiment using a ten-step method, and the page returns an experiment card with:
 
 - the opinion rewritten as a **falsifiable claim**
 - the **riskiest assumption** to test first
@@ -61,7 +61,7 @@ The Worked examples tab has eight opinions run through the method by hand. Chang
 3. Press **Test connection**, then **Save**.
 4. Type an opinion and press **Design the experiment**.
 
-xAI direct is also offered. If xAI blocks browser requests (CORS), the page says so; use Grok through OpenRouter instead.
+Groq (a different company from Grok: fast hosting for open models such as Llama and gpt-oss) is also supported with a `gsk_` key from https://console.groq.com/keys. xAI direct is also offered. If xAI blocks browser requests (CORS), the page says so; use Grok through OpenRouter instead.
 
 ## As a Claude Skill
 

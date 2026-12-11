@@ -18,6 +18,14 @@ export const PROVIDERS = {
     keyHint: "xai-…",
     keyUrl: "https://console.x.ai/",
   },
+  groq: {
+    label: "Groq (fast open models)",
+    chatUrl: "https://api.groq.com/openai/v1/chat/completions",
+    modelsUrl: "https://api.groq.com/openai/v1/models",
+    defaultModel: "openai/gpt-oss-120b",
+    keyHint: "gsk_…",
+    keyUrl: "https://console.groq.com/keys",
+  },
   proxy: {
     label: "My own proxy (Cloudflare Worker)",
     chatUrl: "", // user supplies; see worker/worker.js
@@ -55,11 +63,13 @@ function endpoint(s) {
 export async function listModels(s) {
   const p = PROVIDERS[s.provider];
   if (!p.modelsUrl) return [];
-  const headers = s.provider === "xai" ? { Authorization: `Bearer ${s.key}` } : {};
+  const needsAuth = s.provider === "xai" || s.provider === "groq";
+  if (needsAuth && !s.key) return [];
+  const headers = needsAuth ? { Authorization: `Bearer ${s.key}` } : {};
   const r = await fetch(p.modelsUrl, { headers });
   if (!r.ok) throw new Error(`Model list failed (${r.status})`);
   const j = await r.json();
-  return (j.data || []).map((m) => m.id).sort();
+  return (j.data || []).filter((m) => m.active !== false).map((m) => m.id).sort();
 }
 
 export async function chat(s, messages, { temperature = 0.3 } = {}) {
