@@ -14,7 +14,7 @@ const ALLOWED_ORIGINS = ["https://navinaamuthan.github.io", "http://localhost:80
 const UPSTREAM = "https://api.groq.com/openai/v1/chat/completions";
 // Tried in order. Groq's free tier gives each model its own daily token
 // quota, so when one is used up (HTTP 429) the next one answers.
-const MODELS = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant"];
+const MODELS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile"];
 const MODEL = MODELS[0];
 const MAX_TOKENS = 8000; // gpt-oss reasons before answering; leave room
 const PER_IP_PER_HOUR = 60; // each design uses 2 calls: designer + critic

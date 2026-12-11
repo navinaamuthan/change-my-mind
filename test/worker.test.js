@@ -50,7 +50,7 @@ test("falls back to the next model on 429 and hides upstream error details", asy
   };
   const r = await worker.fetch(req({ messages: [{ role: "user", content: "hi" }] }), env);
   assert.equal(r.status, 200);
-  assert.deepEqual(tried, ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"]);
+  assert.deepEqual(tried, ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]);
 
   globalThis.fetch = async () => new Response('{"error":{"message":"org_secret rate limit"}}', { status: 429 });
   const r2 = await worker.fetch(req({ messages: [{ role: "user", content: "hi" }] }), env);
