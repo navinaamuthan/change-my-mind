@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Change My Mind · design the experiment that could prove you wrong</title>
+  <meta name="description" content="Type a product opinion. Get the cheapest experiment that could falsify it, with sample size, kill threshold and a bets log.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1>Change my mind</h1>
+      <p>Type a product opinion. Get the experiment that could prove it wrong.</p>
+    </div>
+    <nav>
+      <button class="tab active" data-tab="design">Design</button>
+      <button class="tab" data-tab="examples">Worked examples</button>
+      <button class="tab" data-tab="bets">Bets log <span id="bet-count" class="pill"></span></button>
+      <button class="tab" data-tab="method">Method</button>
+      <button id="open-settings" class="ghost">⚙ Model</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="tab-design" class="panel">
+      <form id="opinion-form" class="ask">
+        <label for="opinion">Your opinion</label>
+        <textarea id="opinion" rows="2" required placeholder="e.g. Adding testimonials to the pricing page will increase sign-ups."></textarea>
+        <details>
+          <summary>Add context (optional)</summary>
+          <textarea id="context" rows="3" placeholder="Product, audience, current numbers, traffic per day…"></textarea>
+        </details>
+        <div class="row">
+          <button type="submit" id="go" class="primary">Design the experiment</button>
+          <span id="model-label" class="muted"></span>
+        </div>
+        <div id="chips" class="chips"></div>
+      </form>
+      <div id="status" class="status" hidden></div>
+      <div id="result"></div>
+    </section>
+
+    <section id="tab-examples" class="panel" hidden>
+      <p class="muted">Eight opinions run through the method by hand. They are not model output. Every sample size and run length is computed live from the inputs, so you can change them.</p>
+      <div id="examples-list"></div>
+    </section>
+
+    <section id="tab-bets" class="panel" hidden>
+      <div class="bets-head">
+        <div id="calibration"></div>
+        <div class="row">
+          <button id="export-bets" class="ghost">Export JSON</button>
+          <label class="ghost file">Import JSON<input id="import-bets" type="file" accept="application/json" hidden></label>
+        </div>
+      </div>
+      <div id="bets-list"></div>
+    </section>
+
+    <section id="tab-method" class="panel prose" hidden>
+      <h2>The method, in ten steps</h2>
+      <ol>
+        <li><b>Falsifiable claim.</b> Restate the opinion so some observable result would prove it false (Popper, <i>The Logic of Scientific Discovery</i>, 1959).</li>
+        <li><b>Riskiest assumption.</b> List what must be true; test the one that is most uncertain and most damaging first (Savoia, <i>The Right It</i>, 2019; Bland &amp; Osterwalder, <i>Testing Business Ideas</i>, 2019).</li>
+        <li><b>Null hypothesis.</b> Name the "nothing happens" result in advance.</li>
+        <li><b>One primary metric, plus guardrails.</b> One overall evaluation criterion and metrics that must not get worse (Kohavi, Tang &amp; Xu, <i>Trustworthy Online Controlled Experiments</i>, 2020).</li>
+        <li><b>Baseline from data.</b> Public benchmarks where they exist, clearly flagged estimates where they don't.</li>
+        <li><b>Minimum detectable effect and power.</b> Sample size per arm from the two-proportion z-test; for means, n ≈ 16σ²/δ² at α = 0.05 and 80% power.</li>
+        <li><b>Kill threshold set in advance.</b> Write the rule that ends the idea before seeing data (pre-registration: Nosek et al., <i>PNAS</i>, 2018).</li>
+        <li><b>Cheapest test first.</b> Fake door, concierge, survey or A/B, chosen by cost per unit of evidence.</li>
+        <li><b>Pre-mortem.</b> Imagine the result fooled you and list how (Klein, <i>HBR</i>, 2007).</li>
+        <li><b>Confidence as a bet.</b> State a probability before, record the outcome after, and score yourself with the Brier score (Duke, <i>Thinking in Bets</i>, 2018; Tetlock &amp; Gardner, <i>Superforecasting</i>, 2015).</li>
+      </ol>
+      <p>The outside view for your prior: <span id="refclass"></span></p>
+      <p>Full write-up with citations: <a href="https://github.com/navinaamuthan/change-my-mind/blob/main/METHOD.md">METHOD.md</a>.</p>
+    </section>
+  </main>
+
+  <dialog id="settings">
+    <form method="dialog" id="settings-form">
+      <h2>Model settings</h2>
+      <p class="muted small">Your key is stored only in this browser's localStorage and is sent only to the provider you pick. It is never in the page source or the repo. Use a key with a spend limit, and press "Forget key" on shared computers.</p>
+      <label>Provider
+        <select id="provider"></select>
+      </label>
+      <label id="key-wrap">API key
+        <input id="api-key" type="password" autocomplete="off" spellcheck="false">
+        <a id="key-link" class="small" target="_blank" rel="noopener">Get a key</a>
+      </label>
+      <label id="proxy-wrap" hidden>Proxy URL
+        <input id="proxy-url" type="url" placeholder="https://change-my-mind.yourname.workers.dev">
+      </label>
+      <label>Model
+        <input id="model" list="model-list" placeholder="loading models…">
+        <datalist id="model-list"></datalist>
+      </label>
+      <div class="row">
+        <button value="save" class="primary">Save</button>
+        <button type="button" id="test-model" class="ghost">Test connection</button>
+        <button type="button" id="forget-key" class="ghost danger">Forget key</button>
+        <button value="cancel" formnovalidate class="ghost">Close</button>
+      </div>
+      <p id="test-result" class="small"></p>
+    </form>
+  </dialog>
+
+  <footer class="muted small">
+    Built by Navina · <a href="https://github.com/navinaamuthan/change-my-mind">source</a> · Benchmarks read from their sources on 11 Dec 2026.
+  </footer>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,287 @@
+import { PROVIDERS, loadSettings, saveSettings, clearKey, listModels, chat, extractJson, validateCard } from "./llm.js";
+import { systemPrompt, userPrompt } from "./prompt.js";
+import { BENCHMARKS, REFERENCE_CLASS } from "./benchmarks.js";
+import { sampleSizeProportions, sampleSizeMeans, mdeForSampleSize, durationDays, brier } from "./stats.js";
+import { EXAMPLES } from "./examples.js";
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pct = (x, d = 1) => `${(x * 100).toFixed(d)}%`;
+const fmt = (n) => (n == null || !isFinite(n) ? "—" : Math.round(n).toLocaleString());
+
+// ---------- tabs ----------
+document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+function showTab(name) {
+  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.id !== `tab-${name}`));
+  if (name === "bets") renderBets();
+}
+
+// ---------- settings ----------
+const dlg = $("#settings");
+function fillSettings() {
+  const s = loadSettings();
+  const sel = $("#provider");
+  sel.innerHTML = Object.entries(PROVIDERS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join("");
+  sel.value = s.provider;
+  $("#api-key").value = s.key;
+  $("#proxy-url").value = s.proxyUrl;
+  $("#model").value = s.model;
+  syncProviderUi();
+}
+function syncProviderUi() {
+  const p = PROVIDERS[$("#provider").value];
+  const isProxy = $("#provider").value === "proxy";
+  $("#key-wrap").hidden = isProxy;
+  $("#proxy-wrap").hidden = !isProxy;
+  $("#api-key").placeholder = p.keyHint;
+  $("#key-link").href = p.keyUrl || "#";
+  $("#model").placeholder = p.defaultModel;
+  refreshModels();
+}
+async function refreshModels() {
+  const s = { ...loadSettings(), provider: $("#provider").value, key: $("#api-key").value.trim() };
+  const dl = $("#model-list");
+  dl.innerHTML = "";
+  try {
+    const ids = await listModels(s);
+    dl.innerHTML = ids.map((id) => `<option value="${esc(id)}">`).join("");
+  } catch { /* list is a convenience; typing a model id still works */ }
+}
+function readSettingsForm() {
+  return {
+    provider: $("#provider").value,
+    key: $("#api-key").value.trim(),
+    proxyUrl: $("#proxy-url").value.trim(),
+    model: $("#model").value.trim(),
+  };
+}
+$("#provider").addEventListener("change", syncProviderUi);
+$("#open-settings").addEventListener("click", () => { fillSettings(); $("#test-result").textContent = ""; dlg.showModal(); });
+$("#settings-form").addEventListener("submit", (e) => {
+  if (e.submitter?.value === "save") saveSettings(readSettingsForm());
+  updateModelLabel();
+});
+$("#forget-key").addEventListener("click", () => { clearKey(); $("#api-key").value = ""; $("#test-result").textContent = "Key removed from this browser."; updateModelLabel(); });
+$("#test-model").addEventListener("click", async () => {
+  const out = $("#test-result");
+  out.innerHTML = `<span class="spinner"></span>Asking the model to reply "ok"…`;
+  try {
+    const r = await chat(readSettingsForm(), [{ role: "user", content: "Reply with the single word ok." }], { temperature: 0 });
+    out.textContent = `Connected. ${r.model} replied: "${r.content.trim().slice(0, 40)}"`;
+  } catch (e) { out.textContent = e.message; }
+});
+function updateModelLabel() {
+  const s = loadSettings();
+  const ready = s.provider === "proxy" ? !!s.proxyUrl : !!s.key;
+  $("#model-label").innerHTML = ready
+    ? `Using ${esc(s.model || PROVIDERS[s.provider].defaultModel)} via ${esc(PROVIDERS[s.provider].label)}`
+    : `No model set. <a href="#" id="set-model">Add your key</a> or browse the worked examples.`;
+  $("#set-model")?.addEventListener("click", (e) => { e.preventDefault(); $("#open-settings").click(); });
+}
+
+// ---------- design ----------
+const CHIPS = [
+  "Adding testimonials to the pricing page will increase sign-ups.",
+  "A weekly digest email will bring dormant users back.",
+  "Removing the free plan will increase paid conversions.",
+  "Gamified streaks will improve day-30 retention.",
+];
+$("#chips").innerHTML = CHIPS.map((c) => `<button type="button">${esc(c)}</button>`).join("");
+$("#chips").addEventListener("click", (e) => { if (e.target.tagName === "BUTTON") $("#opinion").value = e.target.textContent; });
+
+$("#opinion-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const opinion = $("#opinion").value.trim();
+  if (!opinion) return;
+  const s = loadSettings();
+  const status = $("#status");
+  const go = $("#go");
+  go.disabled = true;
+  status.hidden = false;
+  status.className = "status";
+  status.innerHTML = `<span class="spinner"></span>Designing an experiment that could prove this wrong…`;
+  $("#result").innerHTML = "";
+  const t0 = performance.now();
+  try {
+    const messages = [{ role: "system", content: systemPrompt() }, { role: "user", content: userPrompt(opinion, $("#context").value) }];
+    let r = await chat(s, messages);
+    let card;
+    try { card = validateCard(extractJson(r.content)); }
+    catch (parseErr) {
+      status.innerHTML = `<span class="spinner"></span>Reply wasn't valid JSON (${esc(parseErr.message)}). Asking the model to fix it…`;
+      messages.push({ role: "assistant", content: r.content }, { role: "user", content: "That was not a single valid JSON object matching the schema. Reply again with only the JSON object." });
+      r = await chat(s, messages, { temperature: 0 });
+      card = validateCard(extractJson(r.content));
+    }
+    card.opinion = card.opinion || opinion;
+    const meta = { model: r.model, usage: r.usage, seconds: ((performance.now() - t0) / 1000).toFixed(1), source: "model" };
+    status.hidden = true;
+    $("#result").append(renderCard(card, meta));
+  } catch (err) {
+    status.className = "status error";
+    status.textContent = err.message;
+  } finally {
+    go.disabled = false;
+  }
+});
+
+// ---------- card ----------
+function renderCard(c, meta) {
+  const el = document.createElement("article");
+  el.className = "card";
+  const bm = c.baseline?.benchmark_key && BENCHMARKS[c.baseline.benchmark_key];
+  const isMean = c.primary_metric?.type === "mean";
+  const baselineVal = bm ? bm.value : Number(c.baseline?.value);
+  const list = (a) => (Array.isArray(a) && a.length ? `<ul>${a.map((x) => `<li>${esc(typeof x === "string" ? x : `${x.metric ?? x.type}: ${x.threshold ?? x.description}`)}</li>`).join("")}</ul>` : "<p class='muted'>None</p>");
+  const baselineSrc = bm
+    ? `<a href="${esc(bm.url)}" target="_blank" rel="noopener">${esc(bm.source)}</a>. ${esc(bm.note)}`
+    : `<span class="warn">Model estimate, not a benchmark.</span> ${esc(c.baseline?.reasoning)} Replace it with your own number.`;
+
+  el.innerHTML = `
+    <h2>${esc(c.opinion)}</h2>
+    ${c.falsifiable === false ? `<p class="warn">As stated, this can't be proven wrong. The claim below is the closest testable version.</p>` : ""}
+    <p class="claim">${esc(c.falsifiable_claim)}</p>
+    <div class="grid">
+      <div class="box"><h3>Riskiest assumption</h3><p><b>${esc(c.riskiest_assumption)}</b></p><p class="muted">${esc(c.why_riskiest)}</p>
+        ${c.assumptions?.length ? `<details><summary>All assumptions</summary>${list(c.assumptions)}</details>` : ""}</div>
+      <div class="box"><h3>Null hypothesis</h3><p>${esc(c.null_hypothesis)}</p><p class="muted">H₁: ${esc(c.alternative_hypothesis)}</p></div>
+      <div class="box"><h3>Primary metric</h3><p><b>${esc(c.primary_metric?.name)}</b></p><p class="muted">${esc(c.primary_metric?.definition)}</p></div>
+      <div class="box"><h3>Guardrails</h3>${list(c.guardrails)}</div>
+      <div class="box kill"><h3>Kill threshold (decided now)</h3><p>${esc(c.kill_threshold)}</p></div>
+      <div class="box"><h3>Cheapest test first: ${esc(c.cheapest_test?.type)}</h3><p>${esc(c.cheapest_test?.description)}</p>
+        <p class="muted small">Cost: ${esc(c.cheapest_test?.cost)} · Time: ${esc(c.cheapest_test?.time)}<br>Pass if: ${esc(c.cheapest_test?.success_signal)}</p>
+        ${c.next_rungs?.length ? `<details><summary>Next rungs if it passes</summary>${list(c.next_rungs)}</details>` : ""}</div>
+    </div>
+
+    <div class="box" style="margin-top:1rem">
+      <h3>Sample size and run length (computed here, not by the model)</h3>
+      <div class="calc">
+        <label>Baseline ${isMean ? "(mean)" : "(rate %)"}<input data-k="baseline" type="number" step="any" value="${isMean ? baselineVal : +(baselineVal * 100).toFixed(3)}"></label>
+        ${isMean ? `<label>Std dev<input data-k="sd" type="number" step="any" value="${Number(c.baseline?.sd) || ""}"></label>` : ""}
+        <label>Min. detectable lift (%)<input data-k="mde" type="number" step="any" value="${+(c.mde_relative * 100).toFixed(2)}"></label>
+        <label>Significance α<input data-k="alpha" type="number" step="0.01" value="0.05"></label>
+        <label>Power<input data-k="power" type="number" step="0.05" value="0.8"></label>
+        <label>Units per day<input data-k="daily" type="number" step="1" value="${Number(c.daily_units_estimate) || 1000}"></label>
+      </div>
+      <div class="stats" data-out></div>
+      <p class="small muted">Baseline source: ${baselineSrc}</p>
+    </div>
+
+    <div class="grid" style="margin-top:1rem">
+      <div class="box"><h3>Pre-mortem: how this could fool us</h3>${list(c.premortem)}</div>
+      <div class="box"><h3>Confidence as a bet</h3>
+        <div class="bet"><input type="range" min="1" max="99" value="${Math.round(c.prior_confidence * 100)}" data-prior><b data-prior-out>${Math.round(c.prior_confidence * 100)}%</b> <span class="muted small">that the claim is true</span></div>
+        <p class="muted small">${esc(c.prior_reasoning)}</p>
+        <p class="small"><b>What would change my mind:</b> ${esc(c.what_would_change_my_mind)}</p>
+        <p class="small muted">Outside view: ${esc(REFERENCE_CLASS.text)} <a href="${REFERENCE_CLASS.url}" target="_blank" rel="noopener">source</a></p>
+        <div class="row"><label class="small" style="margin:0">Check back on <input type="date" data-due style="width:auto"></label><button class="primary" data-log>Log this bet</button></div>
+      </div>
+    </div>
+    <p class="meta">${meta.source === "model"
+      ? `Generated by <b>${esc(meta.model)}</b> in ${meta.seconds}s${meta.usage ? ` · ${meta.usage.prompt_tokens ?? "?"} in / ${meta.usage.completion_tokens ?? "?"} out tokens` : ""} · ${new Date().toLocaleString()}`
+      : "Worked example, written by hand using the method. Not model output."}
+      · <a href="#" data-json>Copy JSON</a></p>`;
+
+  const due = new Date(Date.now() + 28 * 864e5);
+  $("[data-due]", el).value = due.toISOString().slice(0, 10);
+  const recalc = () => {
+    const v = (k) => parseFloat($(`[data-k=${k}]`, el)?.value);
+    const alpha = v("alpha"), power = v("power"), mde = v("mde") / 100, daily = v("daily");
+    let n, mde4w = null, base;
+    if (isMean) {
+      base = v("baseline");
+      n = sampleSizeMeans({ sd: v("sd"), delta: base * mde, alpha, power });
+    } else {
+      base = v("baseline") / 100;
+      n = sampleSizeProportions({ baseline: base, mdeRel: mde, alpha, power });
+      mde4w = mdeForSampleSize({ baseline: base, nPerArm: (daily * 28) / 2, alpha, power });
+    }
+    const days = durationDays({ nPerArm: n, dailyUnits: daily });
+    const tooLong = days > 56;
+    $("[data-out]", el).innerHTML = `
+      <div class="stat"><div class="v">${fmt(n)}</div><div class="k">per arm (A/B)</div></div>
+      <div class="stat"><div class="v">${fmt(n && n * 2)}</div><div class="k">total units</div></div>
+      <div class="stat"><div class="v ${tooLong ? "warn" : ""}">${days ? `${fmt(days)} days` : "—"}</div><div class="k">run length at ${fmt(daily)}/day${tooLong ? " · too long, test a leading metric or a bigger change" : ""}</div></div>
+      ${isMean ? "" : `<div class="stat"><div class="v">${mde4w ? `+${pct(mde4w)}` : "—"}</div><div class="k">smallest lift detectable in 4 weeks</div></div>`}`;
+  };
+  el.querySelectorAll("[data-k]").forEach((i) => i.addEventListener("input", recalc));
+  recalc();
+
+  const prior = $("[data-prior]", el);
+  prior.addEventListener("input", () => ($("[data-prior-out]", el).textContent = `${prior.value}%`));
+  $("[data-log]", el).addEventListener("click", (e) => {
+    const n = $("[data-out] .v", el).textContent;
+    addBet({
+      id: crypto.randomUUID(), created: new Date().toISOString(), due: $("[data-due]", el).value,
+      opinion: c.opinion, claim: c.falsifiable_claim, kill: c.kill_threshold, metric: c.primary_metric?.name,
+      test: c.cheapest_test?.type, sampleSize: n, prior: prior.value / 100, model: meta.model || "worked example",
+      outcome: null, posterior: null, notes: "",
+    });
+    e.target.textContent = "Logged ✓";
+    e.target.disabled = true;
+  });
+  $("[data-json]", el).addEventListener("click", (e) => { e.preventDefault(); navigator.clipboard.writeText(JSON.stringify(c, null, 2)); e.target.textContent = "Copied"; });
+  return el;
+}
+
+// ---------- bets log ----------
+const BETS = "cmm.bets.v1";
+const getBets = () => { try { return JSON.parse(localStorage.getItem(BETS) || "[]"); } catch { return []; } };
+const setBets = (b) => { localStorage.setItem(BETS, JSON.stringify(b)); updateBetCount(); };
+function addBet(b) { setBets([b, ...getBets()]); }
+function updateBetCount() { const open = getBets().filter((b) => !b.outcome).length; $("#bet-count").textContent = open || ""; }
+
+function renderBets() {
+  const bets = getBets();
+  const resolved = bets.filter((b) => b.outcome === "held" || b.outcome === "killed");
+  const scores = resolved.map((b) => brier(b.prior, b.outcome === "held" ? 1 : 0));
+  const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
+  const meanPrior = resolved.length ? resolved.reduce((a, b) => a + b.prior, 0) / resolved.length : null;
+  const hitRate = resolved.length ? resolved.filter((b) => b.outcome === "held").length / resolved.length : null;
+  $("#calibration").innerHTML = `<div class="stats">
+    <div class="stat"><div class="v">${bets.length}</div><div class="k">bets logged</div></div>
+    <div class="stat"><div class="v">${resolved.length}</div><div class="k">resolved (held or killed)</div></div>
+    <div class="stat"><div class="v">${avg == null ? "—" : avg.toFixed(3)}</div><div class="k">Brier score (0 is perfect, 0.25 is a coin flip)</div></div>
+    <div class="stat"><div class="v">${meanPrior == null ? "—" : `${pct(meanPrior, 0)} → ${pct(hitRate, 0)}`}</div><div class="k">average confidence → share that held</div></div>
+  </div>`;
+  if (!bets.length) { $("#bets-list").innerHTML = `<p class="muted">No bets yet. Design an experiment and press "Log this bet".</p>`; return; }
+  const today = new Date().toISOString().slice(0, 10);
+  $("#bets-list").innerHTML = `<table><thead><tr><th>Bet</th><th>Before</th><th>Due</th><th>Outcome</th><th>After</th><th></th></tr></thead><tbody>
+    ${bets.map((b) => `<tr data-id="${esc(b.id)}">
+      <td><b>${esc(b.opinion)}</b><div class="small muted">Kill if: ${esc(b.kill)}</div><div class="small muted">${esc(b.test)} · ${esc(b.sampleSize)} per arm · ${esc(b.model)}</div></td>
+      <td>${pct(b.prior, 0)}</td>
+      <td class="${!b.outcome && b.due <= today ? "warn" : ""}">${esc(b.due)}</td>
+      <td><select data-f="outcome"><option value="">open</option>${["held", "killed", "inconclusive"].map((o) => `<option ${b.outcome === o ? "selected" : ""}>${o}</option>`).join("")}</select></td>
+      <td><input data-f="posterior" type="number" min="0" max="100" placeholder="%" value="${b.posterior == null ? "" : Math.round(b.posterior * 100)}" style="width:5rem"></td>
+      <td><button class="ghost danger small" data-del>✕</button></td></tr>`).join("")}
+  </tbody></table>`;
+  $("#bets-list").querySelectorAll("tr[data-id]").forEach((tr) => {
+    const id = tr.dataset.id;
+    const update = (patch) => { setBets(getBets().map((b) => (b.id === id ? { ...b, ...patch } : b))); renderBets(); };
+    $("[data-f=outcome]", tr).addEventListener("change", (e) => update({ outcome: e.target.value || null }));
+    $("[data-f=posterior]", tr).addEventListener("change", (e) => update({ posterior: e.target.value === "" ? null : e.target.value / 100 }));
+    $("[data-del]", tr).addEventListener("click", () => { if (confirm("Delete this bet?")) { setBets(getBets().filter((b) => b.id !== id)); renderBets(); } });
+  });
+}
+$("#export-bets").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(getBets(), null, 2)], { type: "application/json" });
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `bets-${new Date().toISOString().slice(0, 10)}.json` });
+  a.click();
+});
+$("#import-bets").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const incoming = JSON.parse(await f.text());
+    if (!Array.isArray(incoming)) throw new Error("not a list");
+    const seen = new Set(getBets().map((b) => b.id));
+    setBets([...getBets(), ...incoming.filter((b) => b && b.id && !seen.has(b.id))]);
+    renderBets();
+  } catch (err) { alert(`Could not import: ${err.message}`); }
+});
+
+// ---------- examples & init ----------
+EXAMPLES.forEach((ex) => $("#examples-list").append(renderCard(ex, { source: "example" })));
+$("#refclass").innerHTML = `${esc(REFERENCE_CLASS.text)} <a href="${REFERENCE_CLASS.url}" target="_blank" rel="noopener">${esc(REFERENCE_CLASS.source)}</a>`;
+updateModelLabel();
+updateBetCount();
