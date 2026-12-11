@@ -100,7 +100,7 @@ export default {
       last = upstream.status;
       const clean = detail.replace(/org_[A-Za-z0-9]+/g, "org_…").replace(/https?:\/\/\S+/g, "");
       tried.push(`${model} → ${upstream.status}${upstream.status === 429 ? ` (${clean.match(/on (tokens|requests) per (minute|day) \((\w+)\)/)?.[0] || "rate limit"}, retry ${clean.match(/try again in ([\d.ms]+)/i)?.[1] || "later"})` : ""}`);
-      lastDetail = `${model}: ${clean.slice(0, 200)}`;
+      lastDetail += ` [${model}: ${clean.slice(0, 220)}]`;
       // Fall through on quota, capacity or model-availability errors.
       if (![404, 413, 429, 498, 503].includes(upstream.status)) break;
     }
