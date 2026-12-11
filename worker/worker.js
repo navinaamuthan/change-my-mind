@@ -67,27 +67,42 @@ export default {
     if (!Array.isArray(body.messages) || body.messages.length > 6) return json({ error: { message: "Bad request" } }, 400, cors);
     if (JSON.stringify(body.messages).length > 20000) return json({ error: { message: "Request too large" } }, 413, cors);
 
-    const temperature = typeof body.temperature === "number" ? Math.min(Math.max(body.temperature, 0), 1) : 0.3;
     let last = null, lastDetail = "";
     const tried = [];
+    const temperature = typeof body.temperature === "number" ? Math.min(Math.max(body.temperature, 0), 1) : 0.3;
+    const call = (model, maxTokens) => fetch(UPSTREAM, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.GROQ_API_KEY}` },
+      body: JSON.stringify({ model, messages: body.messages, temperature, max_tokens: maxTokens }),
+    });
     for (const model of MODELS) {
-      const upstream = await fetch(UPSTREAM, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.GROQ_API_KEY}` },
-        body: JSON.stringify({ model, messages: body.messages, temperature, max_tokens: MAX_TOKENS }),
-      });
+      let maxTokens = MAX_TOKENS;
+      let upstream = await call(model, maxTokens);
+      let detail = "";
+      if (!upstream.ok) {
+        try { detail = (await upstream.json()).error?.message || ""; } catch {}
+        // A request bigger than the per-minute limit fails however long you
+        // wait. Shrink the output budget to fit and try this model once more.
+        const m = detail.match(/per minute.*?Limit (\d+), Used (\d+), Requested (\d+)/s);
+        if (upstream.status === 429 && m) {
+          const [limit, used, requested] = m.slice(1).map(Number);
+          const fit = limit - used - (requested - maxTokens) - 100;
+          if (fit >= 1200 && fit < maxTokens) {
+            maxTokens = fit;
+            upstream = await call(model, maxTokens);
+            if (!upstream.ok) { try { detail = (await upstream.json()).error?.message || ""; } catch {} }
+          }
+        }
+      }
       if (upstream.ok) {
         return new Response(upstream.body, { status: 200, headers: { ...cors, "Content-Type": "application/json", "X-Model": model } });
       }
       last = upstream.status;
-      let detail = "";
-      try { detail = (await upstream.json()).error?.message || ""; } catch {}
-      // Strip anything that identifies the account before it reaches a browser.
       const clean = detail.replace(/org_[A-Za-z0-9]+/g, "org_…").replace(/https?:\/\/\S+/g, "");
       tried.push(`${model} → ${upstream.status}${upstream.status === 429 ? ` (${clean.match(/on (tokens|requests) per (minute|day) \((\w+)\)/)?.[0] || "rate limit"}, retry ${clean.match(/try again in ([\d.ms]+)/i)?.[1] || "later"})` : ""}`);
-      lastDetail = `${model}: ${detail.replace(/org_[A-Za-z0-9]+/g, "org_…").replace(/https?:\/\/\S+/g, "").slice(0, 200)}`;
+      lastDetail = `${model}: ${clean.slice(0, 200)}`;
       // Fall through on quota, capacity or model-availability errors.
-      if (![404, 429, 498, 503].includes(upstream.status)) break;
+      if (![404, 413, 429, 498, 503].includes(upstream.status)) break;
     }
     const msg = last === 429
       ? `The model's free daily quota is used up on every fallback model. Try again later. (${lastDetail})`

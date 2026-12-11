@@ -57,3 +57,16 @@ test("falls back to the next model on 429 and hides upstream error details", asy
   assert.equal(r2.status, 429);
   assert.ok(!(await r2.text()).includes("org_secret"));
 });
+
+test("shrinks max_tokens to fit a per-minute limit and retries the same model", async () => {
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    const b = JSON.parse(init.body); sent.push([b.model, b.max_tokens]);
+    if (b.model === "openai/gpt-oss-120b" && b.max_tokens === 4500)
+      return new Response(JSON.stringify({ error: { message: "Rate limit reached for model in organization org_abc on tokens per minute (TPM): Limit 6000, Used 0, Requested 7300. Please try again in 13s." } }), { status: 429 });
+    return new Response('{"choices":[{"message":{"content":"ok"}}]}', { status: 200 });
+  };
+  const r = await worker.fetch(req({ messages: [{ role: "user", content: "hi" }] }), env);
+  assert.equal(r.status, 200);
+  assert.deepEqual(sent, [["openai/gpt-oss-120b", 4500], ["openai/gpt-oss-120b", 3100]]);
+});
