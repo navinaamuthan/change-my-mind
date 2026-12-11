@@ -39,7 +39,15 @@ export default {
     const origin = request.headers.get("Origin") || "";
     const cors = corsHeaders(origin);
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
-    if (request.method === "GET") return json({ ok: true, model: MODEL, configured: !!env.GROQ_API_KEY }, 200, cors);
+    if (request.method === "GET") {
+      const out = { ok: true, model: MODEL, fallbacks: MODELS.slice(1), configured: !!env.GROQ_API_KEY };
+      if (new URL(request.url).searchParams.has("models") && env.GROQ_API_KEY) {
+        // Which chat models this key can use (ids only; nothing about the account).
+        const r = await fetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: `Bearer ${env.GROQ_API_KEY}` } });
+        out.available = r.ok ? ((await r.json()).data || []).map((m) => m.id).sort() : `error ${r.status}`;
+      }
+      return json(out, 200, cors);
+    }
     if (request.method !== "POST") return json({ error: { message: "POST only" } }, 405, cors);
     if (!ALLOWED_ORIGINS.includes(origin)) return json({ error: { message: "Forbidden origin" } }, 403, cors);
     if (!env.GROQ_API_KEY) return json({ error: { message: "Server key not configured" } }, 500, cors);
@@ -59,6 +67,7 @@ export default {
 
     const temperature = typeof body.temperature === "number" ? Math.min(Math.max(body.temperature, 0), 1) : 0.3;
     let last = null, lastDetail = "";
+    const tried = [];
     for (const model of MODELS) {
       const upstream = await fetch(UPSTREAM, {
         method: "POST",
@@ -72,13 +81,14 @@ export default {
       let detail = "";
       try { detail = (await upstream.json()).error?.message || ""; } catch {}
       // Strip anything that identifies the account before it reaches a browser.
+      tried.push(`${model} → ${upstream.status}`);
       lastDetail = `${model}: ${detail.replace(/org_[A-Za-z0-9]+/g, "org_…").replace(/https?:\/\/\S+/g, "").slice(0, 200)}`;
       // Fall through on quota, capacity or model-availability errors.
       if (![404, 429, 498, 503].includes(upstream.status)) break;
     }
     const msg = last === 429
       ? `The model's free daily quota is used up on every fallback model. Try again later. (${lastDetail})`
-      : `The model provider returned an error (${last}). ${lastDetail}`;
+      : `The model provider returned an error (${last}). Tried: ${tried.join(", ")}. ${lastDetail}`;
     return json({ error: { message: msg } }, last === 429 ? 429 : 502, cors);
   },
 };
