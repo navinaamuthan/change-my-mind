@@ -14,7 +14,7 @@
 
 const ALLOWED_ORIGIN = "https://navinaamuthan.github.io";
 const UPSTREAM = "https://openrouter.ai/api/v1/chat/completions";
-const ALLOWED_MODELS = null; // e.g. ["x-ai/grok-4"] to pin models
+const ALLOWED_MODELS = null; // e.g. ["x-ai/grok-4.7"] to pin models
 
 export default {
   async fetch(request, env) {

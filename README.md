@@ -57,7 +57,7 @@ The Worked examples tab has eight opinions run through the method by hand. Chang
 ## Use it
 
 1. Open the live site and press **⚙ Model**.
-2. Choose **OpenRouter** (recommended; Grok models are available there as `x-ai/…`) and paste a key from https://openrouter.ai/keys. Set a credit limit on the key.
+2. Choose **OpenRouter** (recommended; Grok models are available there as `x-ai/grok-4.7` (the default)) and paste a key from https://openrouter.ai/keys. Set a credit limit on the key.
 3. Press **Test connection**, then **Save**.
 4. Type an opinion and press **Design the experiment**.
 
